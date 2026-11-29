@@ -9,5 +9,5 @@ const fields = {
 };
 const createCampaignSchema = z.object(fields).refine((v) => !v.startDate || !v.endDate || v.endDate > v.startDate, { path: ["endDate"], message: "End date must be after start date." });
 const updateCampaignSchema = z.object({ ...Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, v.optional()])), status: z.enum(["DRAFT", "ACTIVE", "PAUSED", "COMPLETED", "CANCELLED"]).optional() }).refine((v) => !v.startDate || !v.endDate || v.endDate > v.startDate, { path: ["endDate"], message: "End date must be after start date." });
-const donationIntentSchema = z.object({ campaignId: z.string().uuid().optional(), amount: z.coerce.number().positive().max(1000000), anonymous: z.boolean().default(false) });
+const donationIntentSchema = z.object({ campaignId: z.string().uuid().optional(), organizationId: z.string().uuid().optional(), amount: z.coerce.number().positive().max(1000000), anonymous: z.boolean().default(false) }).strict().refine((value) => Boolean(value.campaignId || value.organizationId), { path: ["organizationId"], message: "Choose a verified NGO or a campaign." });
 module.exports = { createCampaignSchema, updateCampaignSchema, donationIntentSchema };

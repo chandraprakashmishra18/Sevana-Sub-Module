@@ -8,6 +8,7 @@ const baseUrl = configuredApiUrl
   : "/api";
 const TOKEN_KEY = "sevana_access_token";
 const USER_KEY = "sevana_backend_user";
+const ORGANIZATION_KEY = "sevana_active_organization_id";
 let unauthorizedHandler = null;
 
 export function setUnauthorizedHandler(handler) { unauthorizedHandler = handler; }
@@ -33,6 +34,12 @@ export function getCachedBackendUser() {
 export function setCachedBackendUser(user) {
   try { if (user) sessionStorage.setItem(USER_KEY, JSON.stringify(user)); else sessionStorage.removeItem(USER_KEY); } catch { /* token remains authoritative */ }
 }
+export function getActiveOrganizationId() {
+  try { return sessionStorage.getItem(ORGANIZATION_KEY) || ""; } catch { return ""; }
+}
+export function setActiveOrganizationId(id) {
+  try { if (id) sessionStorage.setItem(ORGANIZATION_KEY, id); else sessionStorage.removeItem(ORGANIZATION_KEY); } catch { /* server authorization remains authoritative */ }
+}
 
 export class ApiError extends Error {
   constructor(message, { status, details } = {}) { super(message); this.name = "ApiError"; this.status = status; this.details = details; }
@@ -40,15 +47,20 @@ export class ApiError extends Error {
 
 export async function apiRequest(path, { method = "GET", body, headers = {}, ...options } = {}) {
   const requestHeaders = new Headers(headers);
+  const rawBody = body instanceof Blob || body instanceof ArrayBuffer || ArrayBuffer.isView(body);
   requestHeaders.set("Accept", "application/json");
-  if (body !== undefined && !(body instanceof FormData)) requestHeaders.set("Content-Type", "application/json");
+  if (body !== undefined && !(body instanceof FormData) && !rawBody) requestHeaders.set("Content-Type", "application/json");
   const token = getAccessToken();
-  if (token) requestHeaders.set("Authorization", `Bearer ${token}`);
+  if (token) {
+    requestHeaders.set("Authorization", `Bearer ${token}`);
+    const organizationId = requestHeaders.get("X-Organization-Id") || getActiveOrganizationId();
+    if (organizationId) requestHeaders.set("X-Organization-Id", organizationId);
+  }
   let response;
   try {
     response = await fetch(`${baseUrl}${path.startsWith("/") ? path : `/${path}`}`, {
       ...options, method, headers: requestHeaders,
-      ...(body !== undefined ? { body: body instanceof FormData ? body : JSON.stringify(body) } : {}),
+      ...(body !== undefined ? { body: body instanceof FormData || rawBody ? body : JSON.stringify(body) } : {}),
     });
   } catch { throw new ApiError("Unable to reach the Sevana API. Please try again."); }
   if (response.status === 401) unauthorizedHandler?.();
@@ -61,5 +73,16 @@ export async function apiRequest(path, { method = "GET", body, headers = {}, ...
   }
   if (response.status === 204) return null;
   try { return await response.json(); } catch { throw new ApiError("The API returned an invalid response.", { status: response.status }); }
+}
+export async function apiBlobRequest(path) {
+  const headers = new Headers({ Accept: "application/octet-stream" });
+  const token = getAccessToken();
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  let response;
+  try { response = await fetch(`${baseUrl}${path.startsWith("/") ? path : `/${path}`}`, { headers }); }
+  catch { throw new ApiError("Unable to reach the Sevana API. Please try again."); }
+  if (response.status === 401) unauthorizedHandler?.();
+  if (!response.ok) { let payload = {}; try { payload = await response.json(); } catch { /* response might be empty */ } throw new ApiError(payload.message || `Request failed (${response.status}).`, { status: response.status }); }
+  return response.blob();
 }
 export const apiConfigured = true;

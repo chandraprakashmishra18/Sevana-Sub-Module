@@ -1,5 +1,6 @@
 import Badge from "../common/Badge";
 import SafeImage from "../../../../shared/SafeImage";
+import { campaignImageFallback } from "../../utils/campaignImageFallback";
 import "./CampaignHeader.css";
 
 function CampaignHeader({ campaign }) {
@@ -20,7 +21,7 @@ function CampaignHeader({ campaign }) {
   return (
     <div className="campaign-header">
       <div className="campaign-header__image-wrap">
-        <SafeImage src={image} alt={title} className="campaign-header__image" />
+        <SafeImage src={image} alt={title} className="campaign-header__image" fallbackSrc={campaignImageFallback(campaign)} />
       </div>
 
       <div className="campaign-header__badges">

@@ -3,6 +3,7 @@ import Badge from "../common/Badge";
 import ProgressBar from "../common/ProgressBar";
 import { isGoalReached, getDaysLeft } from "../../utils/campaignRules";
 import SafeImage from "../../../../shared/SafeImage";
+import { campaignImageFallback } from "../../utils/campaignImageFallback";
 import "./CampaignCard.css";
 
 function CampaignCard({ campaign }) {
@@ -28,6 +29,7 @@ const daysLeft = getDaysLeft(campaign.deadline);
       <div className="campaign-card__image-wrap">
         <SafeImage
           src={image}
+          fallbackSrc={campaignImageFallback(campaign)}
           alt={title}
           className="campaign-card__image"
         />

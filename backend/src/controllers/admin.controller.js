@@ -1,4 +1,5 @@
 const prisma = require("../config/prisma");
+const onboardingAdmin = require("./adminOrganizationOnboarding.controller");
 const {
   paginationSchema,
   organizationListSchema,
@@ -9,6 +10,7 @@ const {
   contactReviewSchema,
   platformRoleSchema,
   adminUserListSchema,
+  marketplaceCommissionSchema,
 } = require("../validators/admin.validator");
 
 function invalid(res, issues) {
@@ -77,32 +79,11 @@ async function listOrganizations(req, res) {
 async function moderateOrganization(req, res) {
   const parsed = organizationModerationSchema.safeParse(req.body);
   if (!parsed.success) return invalid(res, parsed.error.issues);
-  try {
-    const result = await prisma.$transaction(async (tx) => {
-      const current = await tx.organization.findUnique({ where: { id: req.params.id }, select: { id: true, verificationStatus: true, verifiedAt: true } });
-      if (!current) return null;
-      const updated = await tx.organization.update({
-        where: { id: current.id },
-        data: { verificationStatus: parsed.data.status, verifiedAt: parsed.data.status === "VERIFIED" ? new Date() : null },
-        select: { id: true, name: true, verificationStatus: true, verifiedAt: true, updatedAt: true },
-      });
-      await tx.adminAuditLog.create({ data: {
-        actorUserId: req.user.id,
-        actorLabel: "PLATFORM_ADMIN",
-        action: "ORGANIZATION_VERIFICATION_CHANGED",
-        entityType: "Organization",
-        entityId: current.id,
-        before: { verificationStatus: current.verificationStatus, verifiedAt: current.verifiedAt?.toISOString() || null },
-        after: { verificationStatus: updated.verificationStatus, verifiedAt: updated.verifiedAt?.toISOString() || null, reason: parsed.data.reason },
-      } });
-      return updated;
-    });
-    if (!result) return res.status(404).json({ success: false, message: "Organization not found." });
-    return res.json({ success: true, data: result });
-  } catch (error) {
-    console.error("Admin organization verification failed.", error?.code || "unknown");
-    return res.status(503).json({ success: false, message: "Unable to update organization verification." });
-  }
+  // Keep the legacy URL as a safe alias; it must not bypass onboarding
+  // transitions, membership self-review checks, audit history or notifications.
+  return onboardingAdmin.decide(req, res, parsed.data.status === "VERIFIED"
+    ? { status: "APPROVED", reason: parsed.data.reason }
+    : { status: parsed.data.status, reason: parsed.data.reason });
 }
 
 async function listCampaigns(req, res) {
@@ -242,4 +223,47 @@ async function updatePlatformRole(req, res) {
   }
 }
 
-module.exports = { getSummary, listAdminUsers, listOrganizations, moderateOrganization, listCampaigns, moderateCampaign, listContactMessages, reviewContactMessage, listAuditLogs, updatePlatformRole };
+async function getMarketplaceCommission(_req, res) {
+  try {
+    const [config, history] = await Promise.all([
+      prisma.marketplaceCommissionConfig.findUnique({ where: { key: "MARKETPLACE" }, select: { ratePercent: true, updatedAt: true, updatedByUser: { select: { fullName: true } } } }),
+      prisma.adminAuditLog.findMany({ where: { entityType: "MarketplaceCommissionConfig", entityId: "MARKETPLACE", action: "MARKETPLACE_COMMISSION_CHANGED" }, include: { actor: { select: { fullName: true } } }, orderBy: { createdAt: "desc" }, take: 100 }),
+    ]);
+    if (!config) return res.status(503).json({ success: false, message: "Marketplace commission configuration is unavailable." });
+    return res.json({ success: true, data: {
+      current: { ratePercent: config.ratePercent.toFixed(2), updatedAt: config.updatedAt, updatedBy: config.updatedByUser?.fullName || null },
+      history: history.map((entry) => ({ id: entry.id, actorUserId: entry.actorUserId, administrator: entry.actor?.fullName || entry.actorLabel,
+        previousRatePercent: entry.before?.ratePercent || null, newRatePercent: entry.after?.ratePercent || null,
+        reason: entry.after?.reason || null, changedAt: entry.createdAt })),
+    } });
+  } catch (error) {
+    console.error("Marketplace commission configuration read failed.", error?.code || "unknown");
+    return res.status(503).json({ success: false, message: "Unable to retrieve marketplace commission configuration." });
+  }
+}
+
+async function updateMarketplaceCommission(req, res) {
+  const parsed = marketplaceCommissionSchema.safeParse(req.body);
+  if (!parsed.success) return invalid(res, parsed.error.issues);
+  try {
+    const result = await prisma.$transaction(async (tx) => {
+      const current = await tx.marketplaceCommissionConfig.findUnique({ where: { key: "MARKETPLACE" } });
+      if (!current) throw new Error("Marketplace commission configuration is unavailable.");
+      const previousRatePercent = current.ratePercent.toFixed(2);
+      if (previousRatePercent === parsed.data.ratePercent) return { config: current, unchanged: true };
+      const updated = await tx.marketplaceCommissionConfig.update({ where: { key: "MARKETPLACE" }, data: { ratePercent: parsed.data.ratePercent, updatedByUserId: req.user.id } });
+      await tx.adminAuditLog.create({ data: {
+        actorUserId: req.user.id, actorLabel: "PLATFORM_ADMIN", action: "MARKETPLACE_COMMISSION_CHANGED",
+        entityType: "MarketplaceCommissionConfig", entityId: "MARKETPLACE",
+        before: { ratePercent: previousRatePercent }, after: { ratePercent: updated.ratePercent.toFixed(2), reason: parsed.data.reason },
+      } });
+      return { config: updated, unchanged: false };
+    }, { isolationLevel: "Serializable" });
+    return res.json({ success: true, data: { ratePercent: result.config.ratePercent.toFixed(2), updatedAt: result.config.updatedAt, unchanged: result.unchanged } });
+  } catch (error) {
+    console.error("Marketplace commission configuration update failed.", error?.code || "unknown");
+    return res.status(503).json({ success: false, message: "Unable to update marketplace commission configuration." });
+  }
+}
+
+module.exports = { getSummary, listAdminUsers, listOrganizations, moderateOrganization, listCampaigns, moderateCampaign, listContactMessages, reviewContactMessage, listAuditLogs, updatePlatformRole, getMarketplaceCommission, updateMarketplaceCommission };

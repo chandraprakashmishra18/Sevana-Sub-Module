@@ -34,6 +34,43 @@ enum OrganizationStatus {
   SUSPENDED
 }
 
+enum OrganizationOnboardingStatus {
+  NOT_SUBMITTED
+  DRAFT
+  SUBMITTED
+  UNDER_REVIEW
+  ACTION_REQUIRED
+  APPROVED
+  REJECTED
+  SUSPENDED
+}
+
+enum OrganizationDocumentReviewStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  SUPERSEDED
+}
+
+enum OrganizationDocumentLifecycleStatus {
+  QUARANTINED
+  SCANNING
+  CLEAN
+  REJECTED
+  APPROVED
+  ACTION_REQUIRED
+  SUPERSEDED
+}
+
+enum OrganizationDocumentScanStatus {
+  PENDING
+  SCANNING
+  CLEAN
+  INFECTED
+  UNAVAILABLE
+  FAILED
+}
+
 enum OrganizationMemberRole {
   OWNER
   ADMIN
@@ -78,15 +115,20 @@ enum DonationType {
 
 enum DonationStatus {
   PENDING
+  PROCESSING
   SUCCESSFUL
   FAILED
+  CANCELLED
   REFUNDED
 }
 
 enum PaymentStatus {
   PENDING
+  PROCESSING
   SUCCESSFUL
   FAILED
+  CANCELLED
+  PARTIALLY_REFUNDED
   REFUNDED
 }
 
@@ -147,6 +189,96 @@ enum ContactMessageStatus {
   CLOSED
 }
 
+enum MarketplaceOrderStatus {
+  AWAITING_PAYMENT
+  PAYMENT_PROCESSING
+  PAID
+  PAYMENT_FAILED
+  PARTIALLY_REFUNDED
+  REFUNDED
+  PAYMENT_REVIEW
+  CANCELLED
+  EXPIRED
+}
+
+enum SellerOrderStatus {
+  AWAITING_PAYMENT
+  PAID
+  PARTIALLY_REFUNDED
+  REFUNDED
+  CANCELLED
+}
+
+enum FinancialWorkflow {
+  DONATION
+  MARKETPLACE
+}
+
+enum PaymentAttemptStatus {
+  CREATED
+  PENDING
+  PROCESSING
+  SUCCESSFUL
+  FAILED
+  DISABLED
+}
+
+enum WebhookEventStatus {
+  RECEIVED
+  PROCESSED
+  DUPLICATE
+  UNMATCHED
+  FAILED
+}
+
+enum RefundStatus {
+  REQUESTED
+  PROCESSING
+  SUCCESSFUL
+  FAILED
+  REQUIRES_REVIEW
+}
+
+enum SellerSettlementStatus {
+  NOT_STARTED
+  PENDING
+  PROCESSING
+  SETTLED
+  FAILED
+  REVERSED
+}
+
+enum ReconciliationStatus {
+  MATCHED
+  MISMATCH
+  UNMATCHED
+  RESOLVED
+}
+
+enum ProviderOnboardingStatus {
+  NOT_STARTED
+  SUBMITTED
+  IN_REVIEW
+  APPROVED
+  REJECTED
+  SUSPENDED
+}
+
+enum ProviderKycStatus {
+  NOT_STARTED
+  PENDING
+  VERIFIED
+  REJECTED
+  EXPIRED
+}
+
+enum ProviderBankVerificationStatus {
+  NOT_STARTED
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
 // -----------------------------------------------------
 // USERS
 // -----------------------------------------------------
@@ -171,9 +303,21 @@ model User {
   campFeedback     CampFeedback[]
   sentInvitations  CampInvitation[] @relation("InvitationSender")
   receivedInvites  CampInvitation[] @relation("InvitationRecipient")
+  organizationInvitationsSent OrganizationInvitation[] @relation("OrganizationInvitationInviter")
+  organizationInvitationsAccepted OrganizationInvitation[] @relation("OrganizationInvitationAcceptedUser")
+  cart Cart?
+  marketplaceOrders MarketplaceOrder[]
+  marketplaceOrderEvents MarketplaceOrderEvent[]
+  paymentAuditEvents PaymentAuditEvent[]
+  commissionConfigUpdates MarketplaceCommissionConfig[] @relation("MarketplaceCommissionConfigUpdater")
   xpEntries        UserXP[]
   reviewedContactMessages ContactMessage[] @relation("ContactMessageReviewer")
   adminAuditEntries AdminAuditLog[] @relation("AdminAuditActor")
+  representedPaymentOrganizations OrganizationPaymentReadiness[] @relation("PaymentReadinessRepresentative")
+  organizationVerificationEvents OrganizationVerificationEvent[] @relation("OrganizationVerificationActor")
+  uploadedOrganizationDocuments OrganizationVerificationDocument[] @relation("OrganizationDocumentUploader")
+  reviewedOrganizationDocuments OrganizationVerificationDocument[] @relation("OrganizationDocumentReviewer")
+  organizationDocumentEvents OrganizationVerificationDocumentEvent[] @relation("OrganizationDocumentEventActor")
 
   createdAt DateTime @default(now()) @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @db.Timestamptz(6)
@@ -198,18 +342,129 @@ model Organization {
   state              String?            @db.VarChar(100)
   verificationStatus OrganizationStatus @default(PENDING)
   verifiedAt         DateTime?
+  legalOrganizationName String? @db.VarChar(180)
+  legalForm String? @db.VarChar(80)
+  registrationReference String? @db.VarChar(200)
+  registrationAuthority String? @db.VarChar(180)
+  authorizedContactName String? @db.VarChar(120)
+  authorizedContactEmail String? @db.VarChar(255)
+  authorizedContactPhone String? @db.VarChar(20)
+  areasOfWork String[] @default([])
+  operatingLocations String[] @default([])
+  onboardingStatus OrganizationOnboardingStatus @default(NOT_SUBMITTED)
+  onboardingSubmittedAt DateTime? @db.Timestamptz(6)
 
   members       OrganizationMember[]
   campaigns     Campaign[]
   aidRequests   AidRequest[]
   distributions AidDistribution[]
+  donations Donation[]
+  invitations   OrganizationInvitation[]
+  products      Product[]
+  sellerOrders  SellerOrder[]
   camps         Camp[]
+  paymentReadiness OrganizationPaymentReadiness?
+  verificationHistory OrganizationVerificationEvent[]
+  verificationDocuments OrganizationVerificationDocument[]
+  notifications Notification[]
 
   createdAt DateTime @default(now()) @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @db.Timestamptz(6)
 
   @@index([type, verificationStatus])
   @@index([city])
+  @@index([onboardingStatus, onboardingSubmittedAt])
+}
+
+model OrganizationVerificationEvent {
+  id String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  actorUserId String? @db.Uuid
+  action String @db.VarChar(60)
+  fromStatus OrganizationOnboardingStatus?
+  toStatus OrganizationOnboardingStatus
+  reason String? @db.VarChar(1000)
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  actor User? @relation("OrganizationVerificationActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+  @@index([organizationId, createdAt])
+  @@index([actorUserId, createdAt])
+}
+
+model OrganizationVerificationDocument {
+  id String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  uploaderUserId String @db.Uuid
+  reviewerUserId String? @db.Uuid
+  documentType String @db.VarChar(50)
+  storageKey String @unique @db.VarChar(200)
+  detectedMimeType String @db.VarChar(100)
+  byteSize Int
+  sha256 String @db.Char(64)
+  reviewStatus OrganizationDocumentReviewStatus @default(PENDING)
+  lifecycleStatus OrganizationDocumentLifecycleStatus @default(QUARANTINED)
+  scanStatus OrganizationDocumentScanStatus @default(PENDING)
+  scannerName String? @db.VarChar(80)
+  scannerVersion String? @db.VarChar(120)
+  scanFailureCode String? @db.VarChar(80)
+  scanStartedAt DateTime? @db.Timestamptz(6)
+  scannedAt DateTime? @db.Timestamptz(6)
+  version Int @default(1)
+  replacesDocumentId String? @unique @db.Uuid
+  reviewReason String? @db.VarChar(1000)
+  uploadedAt DateTime @default(now()) @db.Timestamptz(6)
+  reviewedAt DateTime? @db.Timestamptz(6)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  uploader User @relation("OrganizationDocumentUploader", fields: [uploaderUserId], references: [id], onDelete: Restrict)
+  reviewer User? @relation("OrganizationDocumentReviewer", fields: [reviewerUserId], references: [id], onDelete: SetNull)
+  replaces OrganizationVerificationDocument? @relation("OrganizationDocumentVersions", fields: [replacesDocumentId], references: [id], onDelete: Restrict)
+  replacedBy OrganizationVerificationDocument? @relation("OrganizationDocumentVersions")
+  events OrganizationVerificationDocumentEvent[]
+  @@index([organizationId, reviewStatus, uploadedAt])
+  @@index([organizationId, documentType, lifecycleStatus, version])
+  @@unique([organizationId, documentType, version])
+}
+
+model OrganizationVerificationDocumentEvent {
+  id String @id @default(uuid()) @db.Uuid
+  documentId String @db.Uuid
+  actorUserId String? @db.Uuid
+  action String @db.VarChar(60)
+  fromLifecycle OrganizationDocumentLifecycleStatus?
+  toLifecycle OrganizationDocumentLifecycleStatus?
+  scanStatus OrganizationDocumentScanStatus?
+  reason String? @db.VarChar(1000)
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  document OrganizationVerificationDocument @relation(fields: [documentId], references: [id], onDelete: Restrict)
+  actor User? @relation("OrganizationDocumentEventActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+  @@index([documentId, createdAt])
+  @@index([actorUserId, createdAt])
+}
+
+// Provider readiness contains only status and opaque references. KYC files and
+// financial identifiers belong in an approved encrypted document vault.
+model OrganizationPaymentReadiness {
+  organizationId String @id @db.Uuid
+  legalOrganizationName String? @db.VarChar(180)
+  legalForm String? @db.VarChar(80)
+  registrationReference String? @db.VarChar(200)
+  registrationVaultReference String? @db.VarChar(500)
+  panVaultReference String? @db.VarChar(500)
+  bankAccountVaultReference String? @db.VarChar(500)
+  authorizedRepresentativeUserId String? @db.Uuid
+  provider String? @db.VarChar(40)
+  providerAccountReference String? @db.VarChar(150)
+  providerVendorReference String? @unique @db.VarChar(150)
+  onboardingStatus ProviderOnboardingStatus @default(NOT_STARTED)
+  kycStatus ProviderKycStatus @default(NOT_STARTED)
+  bankVerificationStatus ProviderBankVerificationStatus @default(NOT_STARTED)
+  settlementEligible Boolean @default(false)
+  providerConfirmedAt DateTime? @db.Timestamptz(6)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  authorizedRepresentative User? @relation("PaymentReadinessRepresentative", fields: [authorizedRepresentativeUserId], references: [id], onDelete: SetNull)
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @db.Timestamptz(6)
+  @@index([provider, onboardingStatus, kycStatus, settlementEligible])
 }
 
 model OrganizationMember {
@@ -225,6 +480,174 @@ model OrganizationMember {
 
   @@unique([organizationId, userId])
   @@index([userId])
+}
+
+model OrganizationInvitation {
+  id             String                 @id @default(uuid()) @db.Uuid
+  organizationId String                 @db.Uuid
+  email          String                 @db.VarChar(255)
+  role           OrganizationMemberRole @default(MEMBER)
+  inviterId      String                 @db.Uuid
+  tokenHash      String                 @unique @db.VarChar(64)
+  expiresAt      DateTime               @db.Timestamptz(6)
+  status         InvitationStatus       @default(PENDING)
+  acceptedUserId String?                @db.Uuid
+  acceptedAt     DateTime?              @db.Timestamptz(6)
+  revokedAt      DateTime?              @db.Timestamptz(6)
+  createdAt      DateTime               @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime               @updatedAt @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  inviter      User         @relation("OrganizationInvitationInviter", fields: [inviterId], references: [id], onDelete: Cascade)
+  acceptedUser User?        @relation("OrganizationInvitationAcceptedUser", fields: [acceptedUserId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, status, expiresAt])
+  @@index([email, status, expiresAt])
+  @@index([acceptedUserId])
+}
+
+model ProductCategory {
+  id        String   @id @default(uuid()) @db.Uuid
+  slug      String   @unique @db.VarChar(80)
+  name      String   @unique @db.VarChar(100)
+  isActive  Boolean  @default(true)
+  products  Product[]
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @db.Timestamptz(6)
+}
+
+model Product {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @db.Uuid
+  categoryId     String   @db.Uuid
+  name           String   @db.VarChar(120)
+  description    String   @db.Text
+  price          Decimal  @db.Decimal(12, 2)
+  currency       String   @default("INR") @db.VarChar(3)
+  inventory      Int      @default(0)
+  reservedInventory Int   @default(0)
+  imagePath      String?  @db.VarChar(500)
+  isActive       Boolean  @default(true)
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  category       ProductCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  cartItems      CartItem[]
+  orderItems     MarketplaceOrderItem[]
+  createdAt      DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @db.Timestamptz(6)
+
+  @@index([organizationId, isActive, updatedAt])
+  @@index([categoryId, isActive, createdAt])
+  @@index([isActive, createdAt])
+}
+
+model Cart {
+  id        String     @id @default(uuid()) @db.Uuid
+  userId    String     @unique @db.Uuid
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items     CartItem[]
+  createdAt DateTime   @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime   @updatedAt @db.Timestamptz(6)
+}
+
+model CartItem {
+  id        String   @id @default(uuid()) @db.Uuid
+  cartId    String   @db.Uuid
+  productId String   @db.Uuid
+  quantity  Int
+  cart      Cart     @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Restrict)
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @db.Timestamptz(6)
+
+  @@unique([cartId, productId])
+  @@index([productId])
+}
+
+model MarketplaceOrder {
+  id                 String                 @id @default(uuid()) @db.Uuid
+  userId             String                 @db.Uuid
+  idempotencyKey     String                 @db.Uuid
+  status             MarketplaceOrderStatus @default(AWAITING_PAYMENT)
+  paymentStatus      PaymentStatus          @default(PENDING)
+  totalAmount        Decimal                @db.Decimal(12, 2)
+  commissionRatePercent Decimal?             @db.Decimal(5, 2)
+  eligibleProductSubtotal Decimal?            @db.Decimal(12, 2)
+  commissionAmount Decimal?                   @db.Decimal(12, 2)
+  sellerNetProceeds Decimal?                  @db.Decimal(12, 2)
+  currency           String                 @default("INR") @db.VarChar(3)
+  reservationExpiresAt DateTime             @db.Timestamptz(6)
+  cancelledAt        DateTime?              @db.Timestamptz(6)
+  user               User                   @relation(fields: [userId], references: [id], onDelete: Restrict)
+  sellerOrders       SellerOrder[]
+  events             MarketplaceOrderEvent[]
+  paymentTransactions PaymentTransaction[]
+  createdAt          DateTime               @default(now()) @db.Timestamptz(6)
+  updatedAt          DateTime               @updatedAt @db.Timestamptz(6)
+
+  @@unique([userId, idempotencyKey])
+  @@index([userId, createdAt])
+  @@index([status, reservationExpiresAt])
+}
+
+model SellerOrder {
+  id                     String           @id @default(uuid()) @db.Uuid
+  orderId                String           @db.Uuid
+  organizationId         String           @db.Uuid
+  organizationNameSnapshot String         @db.VarChar(180)
+  status                 SellerOrderStatus @default(AWAITING_PAYMENT)
+  sellerTotal            Decimal          @db.Decimal(12, 2)
+  commissionRatePercent Decimal?           @db.Decimal(5, 2)
+  commissionAmount Decimal?                @db.Decimal(12, 2)
+  netProceeds Decimal?                     @db.Decimal(12, 2)
+  currency               String           @default("INR") @db.VarChar(3)
+  order                  MarketplaceOrder @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  organization           Organization     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  items                  MarketplaceOrderItem[]
+  events                 MarketplaceOrderEvent[]
+  settlementEntries SellerSettlement[]
+  refundRecords RefundRecord[]
+  commissionRefundAllocations RefundCommissionAllocation[]
+  commissionRefundReversals CommissionRefundReversal[]
+  createdAt              DateTime         @default(now()) @db.Timestamptz(6)
+  updatedAt              DateTime         @updatedAt @db.Timestamptz(6)
+
+  @@unique([orderId, organizationId])
+  @@index([organizationId, status, createdAt])
+}
+
+model MarketplaceOrderItem {
+  id                       String      @id @default(uuid()) @db.Uuid
+  sellerOrderId            String      @db.Uuid
+  productId                String      @db.Uuid
+  productNameSnapshot      String      @db.VarChar(120)
+  organizationNameSnapshot String      @db.VarChar(180)
+  unitPrice                Decimal     @db.Decimal(12, 2)
+  currency                 String      @db.VarChar(3)
+  quantity                 Int
+  lineTotal                Decimal     @db.Decimal(12, 2)
+  sellerOrder              SellerOrder @relation(fields: [sellerOrderId], references: [id], onDelete: Restrict)
+  product                  Product     @relation(fields: [productId], references: [id], onDelete: Restrict)
+  createdAt                DateTime    @default(now()) @db.Timestamptz(6)
+
+  @@index([productId])
+}
+
+model MarketplaceOrderEvent {
+  id             String           @id @default(uuid()) @db.Uuid
+  orderId        String           @db.Uuid
+  sellerOrderId  String?          @db.Uuid
+  actorUserId    String?          @db.Uuid
+  action         String           @db.VarChar(60)
+  fromStatus     String?          @db.VarChar(40)
+  toStatus       String           @db.VarChar(40)
+  reason         String?          @db.VarChar(500)
+  order          MarketplaceOrder @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  sellerOrder    SellerOrder?     @relation(fields: [sellerOrderId], references: [id], onDelete: Restrict)
+  actor          User?            @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+  createdAt      DateTime         @default(now()) @db.Timestamptz(6)
+
+  @@index([orderId, createdAt])
+  @@index([sellerOrderId, createdAt])
 }
 
 // -----------------------------------------------------
@@ -271,6 +694,7 @@ model Campaign {
 model Donation {
   id          String  @id @default(uuid()) @db.Uuid
   campaignId  String? @db.Uuid
+  organizationId String? @db.Uuid
   donorUserId String? @db.Uuid
 
   donorName  String? @db.VarChar(120)
@@ -287,6 +711,7 @@ model Donation {
   receiptNumber String?        @unique @db.VarChar(100)
 
   campaign Campaign? @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   donor    User?     @relation("Donor", fields: [donorUserId], references: [id], onDelete: SetNull)
 
   transactions  PaymentTransaction[]
@@ -296,6 +721,7 @@ model Donation {
   updatedAt DateTime @updatedAt @db.Timestamptz(6)
 
   @@index([campaignId, status])
+  @@index([organizationId, status])
   @@index([donorUserId])
   @@index([createdAt])
 }
@@ -306,7 +732,10 @@ model Donation {
 
 model PaymentTransaction {
   id         String @id @default(uuid()) @db.Uuid
-  donationId String @db.Uuid
+  donationId String? @db.Uuid
+  marketplaceOrderId String? @db.Uuid
+  workflow FinancialWorkflow @default(DONATION)
+  idempotencyKey String? @db.Uuid
 
   provider          String? @db.VarChar(80)
   providerOrderId   String? @unique @db.VarChar(150)
@@ -318,12 +747,167 @@ model PaymentTransaction {
 
   failureReason String? @db.Text
 
-  donation Donation @relation(fields: [donationId], references: [id], onDelete: Cascade)
+  donation Donation? @relation(fields: [donationId], references: [id], onDelete: Restrict)
+  marketplaceOrder MarketplaceOrder? @relation(fields: [marketplaceOrderId], references: [id], onDelete: Restrict)
+  attempts PaymentAttempt[]
+  webhookEvents PaymentWebhookEvent[]
+  refunds RefundRecord[]
+  settlementEntries SellerSettlement[]
+  auditEvents PaymentAuditEvent[]
 
   createdAt DateTime @default(now()) @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @db.Timestamptz(6)
 
   @@index([donationId, status])
+  @@index([marketplaceOrderId, status])
+  @@unique([workflow, idempotencyKey])
+}
+
+model PaymentAttempt {
+  id String @id @default(uuid()) @db.Uuid
+  paymentTransactionId String @db.Uuid
+  attemptNumber Int
+  idempotencyKey String @db.Uuid
+  status PaymentAttemptStatus @default(CREATED)
+  providerOrderId String? @db.VarChar(150)
+  providerOrderReference String? @db.VarChar(150)
+  providerPaymentId String? @db.VarChar(150)
+  checkoutSessionId String? @db.VarChar(500)
+  failureCode String? @db.VarChar(80)
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @db.Timestamptz(6)
+  paymentTransaction PaymentTransaction @relation(fields: [paymentTransactionId], references: [id], onDelete: Restrict)
+  @@unique([paymentTransactionId, attemptNumber])
+  @@unique([paymentTransactionId, idempotencyKey])
+  @@index([status, createdAt])
+}
+
+model PaymentWebhookEvent {
+  id String @id @default(uuid()) @db.Uuid
+  provider String @db.VarChar(80)
+  providerEventId String @db.VarChar(200)
+  eventType String @db.VarChar(120)
+  payloadHash String @db.Char(64)
+  signatureVerified Boolean
+  status WebhookEventStatus @default(RECEIVED)
+  errorCode String? @db.VarChar(80)
+  paymentTransactionId String? @db.Uuid
+  receivedAt DateTime @default(now()) @db.Timestamptz(6)
+  processedAt DateTime? @db.Timestamptz(6)
+  paymentTransaction PaymentTransaction? @relation(fields: [paymentTransactionId], references: [id], onDelete: Restrict)
+  @@unique([provider, providerEventId])
+  @@index([status, receivedAt])
+  @@index([paymentTransactionId, receivedAt])
+}
+
+model RefundRecord {
+  id String @id @default(uuid()) @db.Uuid
+  paymentTransactionId String @db.Uuid
+  sellerOrderId String? @db.Uuid
+  idempotencyKey String @db.Uuid
+  providerRefundId String? @unique @db.VarChar(150)
+  amount Decimal @db.Decimal(12, 2)
+  currency String @db.VarChar(3)
+  status RefundStatus @default(REQUESTED)
+  reason String? @db.VarChar(500)
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @db.Timestamptz(6)
+  paymentTransaction PaymentTransaction @relation(fields: [paymentTransactionId], references: [id], onDelete: Restrict)
+  sellerOrder SellerOrder? @relation(fields: [sellerOrderId], references: [id], onDelete: Restrict)
+  commissionAllocations RefundCommissionAllocation[]
+  commissionReversals CommissionRefundReversal[]
+  @@unique([paymentTransactionId, idempotencyKey])
+  @@index([paymentTransactionId, status])
+  @@index([sellerOrderId, status])
+}
+
+model MarketplaceCommissionConfig {
+  key String @id @default("MARKETPLACE") @db.VarChar(40)
+  ratePercent Decimal @default(10.00) @db.Decimal(5, 2)
+  updatedByUserId String? @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+  updatedByUser User? @relation("MarketplaceCommissionConfigUpdater", fields: [updatedByUserId], references: [id], onDelete: SetNull)
+}
+
+model RefundCommissionAllocation {
+  id String @id @default(uuid()) @db.Uuid
+  refundRecordId String @db.Uuid
+  sellerOrderId String @db.Uuid
+  eligibleRefundAmount Decimal @db.Decimal(12, 2)
+  currency String @db.VarChar(3)
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  refundRecord RefundRecord @relation(fields: [refundRecordId], references: [id], onDelete: Restrict)
+  sellerOrder SellerOrder @relation(fields: [sellerOrderId], references: [id], onDelete: Restrict)
+  commissionReversal CommissionRefundReversal?
+  @@unique([refundRecordId, sellerOrderId])
+  @@index([sellerOrderId, createdAt])
+}
+
+model CommissionRefundReversal {
+  id String @id @default(uuid()) @db.Uuid
+  refundRecordId String @db.Uuid
+  allocationId String @unique @db.Uuid
+  sellerOrderId String @db.Uuid
+  eligibleRefundAmount Decimal @db.Decimal(12, 2)
+  commissionAmount Decimal @db.Decimal(12, 2)
+  sellerNetProceedsAmount Decimal @db.Decimal(12, 2)
+  currency String @db.VarChar(3)
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  refundRecord RefundRecord @relation(fields: [refundRecordId], references: [id], onDelete: Restrict)
+  allocation RefundCommissionAllocation @relation(fields: [allocationId], references: [id], onDelete: Restrict)
+  sellerOrder SellerOrder @relation(fields: [sellerOrderId], references: [id], onDelete: Restrict)
+  @@unique([refundRecordId, sellerOrderId])
+  @@index([sellerOrderId, createdAt])
+}
+
+model SellerSettlement {
+  id String @id @default(uuid()) @db.Uuid
+  sellerOrderId String @db.Uuid
+  paymentTransactionId String @db.Uuid
+  provider String? @db.VarChar(80)
+  providerSettlementId String? @db.VarChar(150)
+  amount Decimal @db.Decimal(12, 2)
+  currency String @db.VarChar(3)
+  status SellerSettlementStatus @default(NOT_STARTED)
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @db.Timestamptz(6)
+  sellerOrder SellerOrder @relation(fields: [sellerOrderId], references: [id], onDelete: Restrict)
+  paymentTransaction PaymentTransaction @relation(fields: [paymentTransactionId], references: [id], onDelete: Restrict)
+  @@unique([sellerOrderId, paymentTransactionId])
+  @@unique([provider, providerSettlementId])
+  @@index([status, updatedAt])
+}
+
+model PaymentReconciliationRecord {
+  id String @id @default(uuid()) @db.Uuid
+  provider String @db.VarChar(80)
+  externalReference String @db.VarChar(200)
+  recordType String @db.VarChar(80)
+  localReference String? @db.VarChar(200)
+  amount Decimal? @db.Decimal(12, 2)
+  currency String? @db.VarChar(3)
+  status ReconciliationStatus @default(UNMATCHED)
+  discrepancyCode String? @db.VarChar(100)
+  reconciledAt DateTime? @db.Timestamptz(6)
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  @@unique([provider, externalReference])
+  @@index([status, createdAt])
+}
+
+model PaymentAuditEvent {
+  id String @id @default(uuid()) @db.Uuid
+  paymentTransactionId String @db.Uuid
+  actorUserId String? @db.Uuid
+  action String @db.VarChar(80)
+  fromStatus String? @db.VarChar(40)
+  toStatus String @db.VarChar(40)
+  reasonCode String? @db.VarChar(100)
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  paymentTransaction PaymentTransaction @relation(fields: [paymentTransactionId], references: [id], onDelete: Restrict)
+  actor User? @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+  @@index([paymentTransactionId, createdAt])
+  @@index([actorUserId, createdAt])
 }
 
 // -----------------------------------------------------
@@ -487,6 +1071,7 @@ model CampOutcome {
 model Notification {
   id        String   @id @default(uuid()) @db.Uuid
   userId    String   @db.Uuid
+  organizationId String? @db.Uuid
   title     String   @db.VarChar(180)
   message   String   @db.Text
   type      String   @default("update") @db.VarChar(40)
@@ -494,7 +1079,9 @@ model Notification {
   isRead    Boolean  @default(false)
   createdAt DateTime @default(now()) @db.Timestamptz(6)
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   @@index([userId, isRead, createdAt])
+  @@index([organizationId, userId, createdAt])
 }
 
 model CampFeedback {

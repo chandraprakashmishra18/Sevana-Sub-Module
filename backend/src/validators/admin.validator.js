@@ -28,6 +28,10 @@ const platformRoleSchema = z.object({
   platformRole: z.enum(["INDIVIDUAL", "ADMIN"]),
   reason: z.string().trim().min(5).max(1000),
 }).strict();
+const marketplaceCommissionSchema = z.object({
+  ratePercent: z.string().trim().regex(/^(?:(?:0|[1-9]\d?)(?:\.\d{1,2})?|100(?:\.0{1,2})?)$/),
+  reason: z.string().trim().min(5).max(1000),
+}).strict();
 
 module.exports = {
   paginationSchema,
@@ -39,4 +43,5 @@ module.exports = {
   campaignModerationSchema,
   contactReviewSchema,
   platformRoleSchema,
+  marketplaceCommissionSchema,
 };

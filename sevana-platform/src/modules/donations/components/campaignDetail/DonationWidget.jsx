@@ -33,7 +33,7 @@ function DonationWidget({ campaign }) {
 
   const handleDonateClick = () => {
     if (amountError) return;
-    navigate("/donate", { state: { campaignId: campaign.id, amount: finalAmount } });
+    navigate("/donate", { state: { campaignId: campaign.id, organizationId: campaign.organizationId, amount: finalAmount } });
   };
 
   const goalLine = (

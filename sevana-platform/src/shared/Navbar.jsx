@@ -6,6 +6,7 @@ import "./Navbar.css";
 const LINKS = [
   ["Explore", "/campaigns"],
   ["Camps", "/camps"],
+  ["Marketplace", "/marketplace"],
   ["Organizations", "/ngo-partners"],
   ["Impact", "/impact"],
   ["Leaderboard", "/leaderboard"],
@@ -24,7 +25,7 @@ const linkClass = ({ isActive }) =>
   `navbar__link ${isActive ? "navbar__link--active" : ""}`;
 
 export default function Navbar() {
-  const { user, isAuthenticated, logout } = useAuth();
+  const { user, isAuthenticated, logout, activeOrganizationId, selectOrganization } = useAuth();
   const [open, setOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef(null);
@@ -90,6 +91,14 @@ export default function Navbar() {
 
               {menuOpen && (
                 <div className="navbar__dropdown-card">
+                  {user?.memberships?.length > 0 && <label className="navbar__organization-switcher">
+                    <span>Active organization</span>
+                    <select aria-label="Active organization" value={activeOrganizationId} onChange={(event) => selectOrganization(event.target.value)}>
+                      <option value="">Choose an organization</option>
+                      {user.memberships.map(({ organization }) => organization && <option key={organization.id} value={organization.id}>{organization.name}</option>)}
+                    </select>
+                    {!activeOrganizationId && <small>Select one before managing NGO records.</small>}
+                  </label>}
                   <div className="navbar__dropdown-links">
                     {ACCOUNT_LINKS.map(([label, path]) => (
                       <Link key={path} to={path} className="dropdown-link" onClick={closeAll}>

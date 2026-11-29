@@ -42,7 +42,7 @@ function ImpactStats() {
     return () => { isMounted = false; };
   }, []);
 
-  if (error) return <section className="impact-stats"><div className="container" role="alert">{error}</div></section>;
+  if (error) return <section className="impact-stats"><div className="container" role="status">Live impact totals are unavailable right now. Figures are not shown while the Sevana API is offline.</div></section>;
   if (!stats) return <section className="impact-stats"><div className="container" role="status">Loading confirmed campaign totals…</div></section>;
 
   return (

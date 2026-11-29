@@ -1,11 +1,17 @@
 import { useState } from "react";
 import { hasImageSource } from "./imageSource";
 
-export default function SafeImage({ src, alt = "", className = "" }) {
+export default function SafeImage({ src, alt = "", className = "", fallbackSrc = "" }) {
   const [failedSource, setFailedSource] = useState(null);
   const normalizedSource = hasImageSource(src) ? src.trim() : "";
+  const normalizedFallback = hasImageSource(fallbackSrc) ? fallbackSrc.trim() : "";
+  const activeSource = normalizedSource && failedSource !== normalizedSource
+    ? normalizedSource
+    : normalizedFallback && failedSource !== normalizedFallback
+      ? normalizedFallback
+      : "";
 
-  if (!normalizedSource || failedSource === normalizedSource) {
+  if (!activeSource) {
     return (
       <div
         className={`safe-image-placeholder ${className}`.trim()}
@@ -19,10 +25,10 @@ export default function SafeImage({ src, alt = "", className = "" }) {
 
   return (
     <img
-      src={normalizedSource}
+      src={activeSource}
       alt={alt}
       className={className}
-      onError={() => setFailedSource(normalizedSource)}
+      onError={() => setFailedSource(activeSource)}
     />
   );
 }

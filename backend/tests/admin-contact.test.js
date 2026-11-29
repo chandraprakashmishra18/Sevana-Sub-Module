@@ -86,6 +86,7 @@ const adminController = require("../src/controllers/admin.controller");
 const contactController = require("../src/controllers/contact.controller");
 const adminRoutes = require("../src/routes/admin.routes");
 const contactRoutes = require("../src/routes/contact.routes");
+const authRoutes = require("../src/routes/auth.routes");
 const campRoutes = require("../src/routes/camp.routes");
 const campaignRoutes = require("../src/routes/campaign.routes");
 const organizationRoutes = require("../src/routes/organization.routes");
@@ -144,10 +145,25 @@ test("moderation and inbox paths are wired behind both authentication and databa
   const routeMethods = adminRoutes.stack.filter((layer) => layer.route).map((layer) => `${Object.keys(layer.route.methods)[0]} ${layer.route.path}`);
   assert.deepEqual(protectedMiddleware, ["requireAuth", "requirePlatformAdmin"]);
   assert.deepEqual(routeMethods, [
-    "get /summary", "get /organizations", "patch /organizations/:id/verification", "get /campaigns",
+    "get /summary", "get /organizations", "get /organizations/onboarding", "get /organizations/:id/onboarding", "patch /organizations/:id/onboarding",
+    "get /organizations/:id/onboarding/documents/:documentId", "patch /organizations/:id/onboarding/documents/:documentId", "patch /organizations/:id/verification", "get /campaigns",
     "patch /campaigns/:id/moderation", "get /contact-messages", "patch /contact-messages/:id", "get /users", "patch /users/:id/platform-role", "get /audit-logs",
+    "get /marketplace-commission", "patch /marketplace-commission",
+    "get /payments/provider-status", "get /payments/ngo-onboarding", "patch /payments/ngo-onboarding/:organizationId",
+    "get /payments/transactions", "get /payments/webhook-events", "get /payments/refunds", "get /payments/settlements", "get /payments/reconciliation-exceptions",
   ]);
   assert.equal(contactRoutes.stack.filter((layer) => layer.route).length, 1);
+});
+
+test("registration and login routes apply independent request throttles", () => {
+  for (const path of ["/register", "/login"]) {
+    const route = authRoutes.stack.find((layer) => layer.route?.path === path);
+    assert.ok(route, `missing POST ${path}`);
+    assert.ok(route.route.methods.post, `POST ${path} is not registered`);
+    assert.equal(route.route.stack.length, 2, `POST ${path} must have one throttle and one handler`);
+    assert.notEqual(route.route.stack[0].handle, route.route.stack[1].handle, `POST ${path} throttle must precede the handler`);
+    assert.ok(["register", "login"].includes(route.route.stack[1].name), `POST ${path} must keep its existing handler`);
+  }
 });
 
 test("admin summary and minimal user search data are available to authorized admins", async () => {
@@ -183,17 +199,16 @@ test("ordinary users and organization owners are denied even with an ADMIN token
   }
 });
 
-test("database-authorized admin can verify an organization and records an audit entry", async () => {
+test("legacy verification alias rejects invalid identifiers without changing verification", async () => {
   const { res } = await dispatchAdmin(adminController.moderateOrganization, {
     method: "PATCH", id: "admin-id", params: { id: "organization-id" }, body: { status: "VERIFIED", reason: "Reviewed organization documents" },
   });
-  assert.equal(res.statusCode, 200);
-  assert.equal(res.body.data.verificationStatus, "VERIFIED");
-  assert.equal(organizations.get("organization-id").verificationStatus, "VERIFIED");
-  assert.equal(auditEntries[0].action, "ORGANIZATION_VERIFICATION_CHANGED");
+  assert.equal(res.statusCode, 400);
+  assert.equal(organizations.get("organization-id").verificationStatus, "PENDING");
+  assert.equal(auditEntries.length, 0);
   const auditView = await dispatchAdmin(adminController.listAuditLogs, { id: "admin-id" });
   assert.equal(auditView.res.statusCode, 200);
-  assert.equal(auditView.res.body.data[0].entityId, "organization-id");
+  assert.equal(auditView.res.body.data.length, 0);
 });
 
 test("authorized admins can provision and revoke admin roles with audit records", async () => {

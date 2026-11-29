@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useDonation } from "../../context/useDonation";
-import { submitDonation } from "../../services/donationService";
+import { createDonationPaymentSession, submitDonation } from "../../services/donationService";
 import Button from "../common/Button";
 import "./PaymentMethodStep.css";
 
@@ -20,8 +20,25 @@ function PaymentMethodStep() {
         updateDonation({
           donationIntentId: result.donationIntentId,
           donationStatus: result.status,
-          paymentStatus: result.paymentStatus,
+          paymentStatus: "PENDING",
         });
+        try {
+          const session = await createDonationPaymentSession(result.donationIntentId);
+          if (!window.Cashfree) {
+            await new Promise((resolve, reject) => {
+              const script = document.createElement("script");
+              script.src = "https://sdk.cashfree.com/js/v3/cashfree.js";
+              script.async = true; script.onload = resolve; script.onerror = () => reject(new Error("Cashfree checkout could not be loaded."));
+              document.head.appendChild(script);
+            });
+          }
+          if (typeof window.Cashfree !== "function") throw new Error("Cashfree checkout is unavailable.");
+          const cashfree = window.Cashfree({ mode: "sandbox" });
+          await cashfree.checkout({ paymentSessionId: session.paymentSessionId });
+          updateDonation({ paymentStatus: "PENDING", paymentMessage: "Checkout returned. Payment remains pending until a verified provider webhook is processed." });
+        } catch {
+          updateDonation({ paymentStatus: "PENDING", paymentMessage: "The donation intent was saved, but sandbox checkout did not complete. No payment is confirmed." });
+        }
         nextStep();
       } else {
         setError(result.error || "Unable to record donation intent.");
@@ -42,7 +59,7 @@ function PaymentMethodStep() {
         <strong>₹{donation.amount.toLocaleString("en-IN")}</strong>
       </div>
 
-      <p className="payment-note">No payment provider is configured. This action stores a pending donation intent only; no money is transferred and no tax receipt is issued.</p>
+      <p className="payment-note">Donation checkout is separate from marketplace purchases. Sandbox payments remain pending until a verified provider webhook is processed.</p>
 
       {error && <p className="payment-error">{error}</p>}
 
@@ -53,7 +70,7 @@ function PaymentMethodStep() {
       <div className="donation-step__actions">
         <Button variant="ghost" onClick={prevStep} disabled={processing}>← Back</Button>
         <Button variant="accent" size="lg" onClick={handlePayClick} disabled={processing}>
-          {processing ? "Saving..." : "Record donation intent"}
+          {processing ? "Preparing sandbox checkout..." : "Continue to sandbox checkout"}
         </Button>
       </div>
     </div>

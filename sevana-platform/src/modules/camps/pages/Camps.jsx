@@ -12,10 +12,10 @@ function Camps() {
   const [activeStatus, setActiveStatus] = useState("Upcoming");
   const [activeBeneficiary, setActiveBeneficiary] = useState("All");
   const [searchTerm, setSearchTerm] = useState("");
+  const [retryKey, setRetryKey] = useState(0);
 
   useEffect(() => {
     let isMounted = true;
-
     getAllCamps().then((data) => {
       if (isMounted) {
         setCamps(data);
@@ -26,7 +26,13 @@ function Camps() {
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [retryKey]);
+
+  const retry = () => {
+    setError("");
+    setLoading(true);
+    setRetryKey((value) => value + 1);
+  };
 
   const filteredCamps = useMemo(() => {
     return camps.filter((camp) => {
@@ -64,7 +70,7 @@ function Camps() {
         {loading ? (
           <p className="camps-page__loading">Loading camps...</p>
         ) : error ? (
-          <p className="camps-page__loading" role="alert">{error}</p>
+          <div className="camps-page__loading" role="alert"><p>Camp data is unavailable because the Sevana API could not be reached.</p><button type="button" className="btn btn--outline btn--md" onClick={retry}>Try again</button></div>
         ) : (
           <CampGrid camps={filteredCamps} />
         )}

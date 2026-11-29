@@ -74,12 +74,12 @@ function DonateStepRenderer() {
 
 function Donate() {
   const location = useLocation();
-  const { campaignId, amount } = location.state || {};
+  const { campaignId, organizationId, amount } = location.state || {};
 
   return (
     <section className="donate-page">
       <div className="container donate-page__container">
-        <DonationProvider initialCampaignId={campaignId} initialAmount={amount}>
+        <DonationProvider initialCampaignId={campaignId} initialOrganizationId={organizationId} initialAmount={amount}>
           <DonateStepRenderer />
         </DonationProvider>
       </div>

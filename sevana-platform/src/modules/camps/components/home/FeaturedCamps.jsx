@@ -8,6 +8,7 @@ import "./FeaturedCamps.css";
 function FeaturedCamps() {
   const [camps, setCamps] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [unavailable, setUnavailable] = useState(false);
 
   useEffect(() => {
     let isMounted = true;
@@ -17,6 +18,8 @@ function FeaturedCamps() {
         setCamps(data.slice(0, 3));
         setLoading(false);
       }
+    }).catch(() => {
+      if (isMounted) { setUnavailable(true); setLoading(false); }
     });
 
     return () => {
@@ -38,7 +41,11 @@ function FeaturedCamps() {
         </div>
 
         {loading ? (
-          <p className="featured-camps__loading">Loading camps...</p>
+          <p className="featured-camps__loading" role="status">Loading camps…</p>
+        ) : unavailable ? (
+          <p className="featured-camps__loading" role="status">Live camps are unavailable while the Sevana API is offline. No sample camps are substituted.</p>
+        ) : camps.length === 0 ? (
+          <p className="featured-camps__loading" role="status">No published camps are available right now.</p>
         ) : (
           <div className="featured-camps__grid">
             {camps.map((camp) => (

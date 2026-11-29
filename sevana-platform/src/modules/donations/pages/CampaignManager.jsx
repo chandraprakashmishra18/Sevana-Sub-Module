@@ -8,6 +8,7 @@ import "./Dashboard.css";
 import "./Workflow.css";
 
 import { getOrganizationCampaigns, saveCampaign } from "../services/campaignService";
+import { useAuth } from "../context/useAuth";
 
 const blank = {
   title: "",
@@ -21,15 +22,24 @@ const blank = {
   status: "draft",
 };
 export default function CampaignManager() {
+  const { activeOrganizationId, user } = useAuth();
+  return <CampaignManagerForOrganization key={activeOrganizationId || "none"} activeOrganizationId={activeOrganizationId} user={user} />;
+}
+
+function CampaignManagerForOrganization({ activeOrganizationId, user }) {
   const [campaigns, setCampaigns] = useState([]);
   const [form, setForm] = useState(blank);
   const [editing, setEditing] = useState("");
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
-  const refresh = () => getOrganizationCampaigns().then(setCampaigns).catch((error) => setMessage(error.message));
+  const activeOrganization = user?.memberships?.find((membership) => membership.organization?.id === activeOrganizationId)?.organization;
+  const refresh = () => activeOrganizationId ? getOrganizationCampaigns().then(setCampaigns).catch((error) => setMessage(error.message)) : Promise.resolve(setCampaigns([]));
   useEffect(() => {
-    refresh();
-  }, []);
+    let active = true;
+    if (!activeOrganizationId) return () => { active = false; };
+    getOrganizationCampaigns().then((rows) => { if (active) setCampaigns(rows); }).catch((error) => { if (active) setMessage(error.message); });
+    return () => { active = false; };
+  }, [activeOrganizationId]);
   const edit = (campaign) => {
     setEditing(campaign.id);
     setForm({
@@ -73,6 +83,8 @@ export default function CampaignManager() {
         <div className="workspace-dashboard__notice">
           Campaigns are stored by the backend. Platform moderation controls are not available; publishing is restricted to verified organizations. Payment processing is not enabled.
         </div>
+        {!activeOrganizationId && <p role="status" className="workspace-dashboard__notice">Choose an active organization from the account menu before managing campaigns.</p>}
+        {activeOrganization && <p className="workspace-dashboard__notice">Active organization: <strong>{activeOrganization.name}</strong></p>}
         {message && <p role="status">{message}</p>}
         <form className="workspace-dashboard__panel" onSubmit={submit}>
           <h2>{editing ? "Edit campaign" : "Create campaign"}</h2>
@@ -112,7 +124,7 @@ export default function CampaignManager() {
             </label>
             <label>
               Organization
-              <input value={form.ngo || "From your organization account"} readOnly />
+              <input value={activeOrganization?.name || form.ngo || "Select an active organization"} readOnly />
             </label>
             <label>
               Location
@@ -161,7 +173,7 @@ export default function CampaignManager() {
               />
             </label>
           </div>
-          <button className="workspace-dashboard__primary" type="submit" disabled={saving}>
+          <button className="workspace-dashboard__primary" type="submit" disabled={saving || !activeOrganizationId}>
             {saving ? "Saving…" : editing ? "Save changes" : "Save campaign"}
           </button>
           {editing && (

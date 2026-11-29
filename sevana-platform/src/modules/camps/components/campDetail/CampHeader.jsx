@@ -1,5 +1,6 @@
 import Badge from "../common/Badge";
 import SafeImage from "../../../../shared/SafeImage";
+import { campImageFallback } from "../../utils/campImageFallback";
 import "./CampHeader.css";
 
 function CampHeader({ camp }) {
@@ -17,7 +18,7 @@ function CampHeader({ camp }) {
   return (
     <div className="camp-header">
       <div className="camp-header__image-wrap">
-        <SafeImage src={image} alt={title} className="camp-header__image" />
+        <SafeImage src={image} alt={title} className="camp-header__image" fallbackSrc={campImageFallback(camp)} />
       </div>
 
       <div className="camp-header__badges">

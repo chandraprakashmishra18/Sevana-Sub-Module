@@ -18,7 +18,8 @@ async function listCampaigns(req, res) {
     const where = {};
     if (req.mine === true || req.query.mine === "true") {
       if (!req.user) return res.status(401).json({ success: false, message: "Authentication required." });
-      where.organization = { members: { some: { userId: req.user.id, role: { in: ["OWNER", "ADMIN", "COORDINATOR"] } } } };
+      if (!req.organizationContext?.id) return res.status(400).json({ success: false, message: "Select an active organization before continuing." });
+      where.organizationId = req.organizationContext.id;
     } else { where.status = "ACTIVE"; where.organization = { verificationStatus: "VERIFIED" }; }
     if (req.query.category) where.category = String(req.query.category).toUpperCase();
     if (req.query.search) where.OR = ["title", "description", "location"].map((field) => ({ [field]: { contains: String(req.query.search), mode: "insensitive" } }));
@@ -40,16 +41,16 @@ async function listCampaigns(req, res) {
 async function getCampaign(req, res) {
   try {
     const campaign = await prisma.campaign.findUnique({ where: { id: req.params.id }, include: { organization: { select: { id: true, name: true, type: true, description: true, verificationStatus: true } } } });
-    if (!campaign || (campaign.status !== "ACTIVE" && (!req.user || !(await canManage(req.user.id, campaign.organizationId)))) || (campaign.status === "ACTIVE" && campaign.organization?.verificationStatus !== "VERIFIED")) return res.status(404).json({ success: false, message: "Campaign not found." });
+    const privateAccess = campaign && campaign.status !== "ACTIVE" && req.user && req.organizationContext?.id === campaign.organizationId && await canManage(req.user.id, campaign.organizationId);
+    if (!campaign || (campaign.status !== "ACTIVE" && !privateAccess) || (campaign.status === "ACTIVE" && campaign.organization?.verificationStatus !== "VERIFIED")) return res.status(404).json({ success: false, message: "Campaign not found." });
     return res.json({ success: true, data: await withTotals(campaign) });
   } catch (error) { console.error("Get campaign error:", error); return res.status(500).json({ success: false, message: "Unable to retrieve campaign." }); }
 }
 async function createCampaign(req, res) {
   const data = validate(createCampaignSchema, req.body, res); if (!data) return;
   try {
-    const membership = await prisma.organizationMember.findFirst({ where: { userId: req.user.id, role: { in: ["OWNER", "ADMIN", "COORDINATOR"] } }, orderBy: { createdAt: "asc" } });
-    if (!membership) return res.status(403).json({ success: false, message: "An organization owner or coordinator account is required." });
-    const campaign = await prisma.campaign.create({ data: { ...data, goalAmount: data.goalAmount, organizationId: membership.organizationId, createdById: req.user.id, status: "DRAFT" }, include: { organization: { select: { id: true, name: true, type: true, verificationStatus: true } } } });
+    if (!req.organizationContext?.id) return res.status(400).json({ success: false, message: "Select an active organization before continuing." });
+    const campaign = await prisma.campaign.create({ data: { ...data, goalAmount: data.goalAmount, organizationId: req.organizationContext.id, createdById: req.user.id, status: "DRAFT" }, include: { organization: { select: { id: true, name: true, type: true, verificationStatus: true } } } });
     return res.status(201).json({ success: true, data: await withTotals(campaign) });
   } catch (error) { console.error("Create campaign error:", error); return res.status(500).json({ success: false, message: "Unable to create campaign." }); }
 }
@@ -58,6 +59,7 @@ async function updateCampaign(req, res) {
   try {
     const current = await prisma.campaign.findUnique({ where: { id: req.params.id }, include: { organization: true } });
     if (!current) return res.status(404).json({ success: false, message: "Campaign not found." });
+    if (!req.organizationContext?.id || req.organizationContext.id !== current.organizationId) return res.status(404).json({ success: false, message: "Campaign not found in the selected organization." });
     if (!(await canManage(req.user.id, current.organizationId))) return res.status(403).json({ success: false, message: "You cannot manage this organization's campaign." });
     if (data.status === "ACTIVE" && current.organization.verificationStatus !== "VERIFIED") return res.status(403).json({ success: false, message: "Only verified organizations can publish campaigns." });
     const campaign = await prisma.campaign.update({ where: { id: current.id }, data, include: { organization: { select: { id: true, name: true, type: true, verificationStatus: true } } } });
@@ -67,7 +69,8 @@ async function updateCampaign(req, res) {
 async function campaignDonations(req, res) {
   try {
     const campaign = await prisma.campaign.findUnique({ where: { id: req.params.id }, select: { id: true, status: true, organizationId: true, organization: { select: { verificationStatus: true } } } });
-    if (!campaign || (campaign.status !== "ACTIVE" && (!req.user || !(await canManage(req.user.id, campaign.organizationId)))) || (campaign.status === "ACTIVE" && campaign.organization.verificationStatus !== "VERIFIED")) return res.status(404).json({ success: false, message: "Campaign not found." });
+    const privateAccess = campaign && campaign.status !== "ACTIVE" && req.user && req.organizationContext?.id === campaign.organizationId && await canManage(req.user.id, campaign.organizationId);
+    if (!campaign || (campaign.status !== "ACTIVE" && !privateAccess) || (campaign.status === "ACTIVE" && campaign.organization.verificationStatus !== "VERIFIED")) return res.status(404).json({ success: false, message: "Campaign not found." });
     const rows = await prisma.donation.findMany({ where: { campaignId: campaign.id, status: "SUCCESSFUL" }, select: { donorName: true, amount: true, currency: true, isAnonymous: true, createdAt: true }, orderBy: { createdAt: "desc" }, take: 20 });
     return res.json({ success: true, data: rows.map((row) => ({ name: row.isAnonymous ? "Anonymous Supporter" : row.donorName || "Supporter", amount: Number(row.amount || 0), currency: row.currency, date: row.createdAt })) });
   } catch (error) { console.error("List campaign donation details error:", error); return res.status(500).json({ success: false, message: "Unable to retrieve campaign donations." }); }
@@ -75,9 +78,10 @@ async function campaignDonations(req, res) {
 async function campaignDisbursements(req, res) {
   try {
     const campaign = await prisma.campaign.findUnique({ where: { id: req.params.id }, select: { id: true, status: true, organizationId: true, organization: { select: { verificationStatus: true } } } });
-    if (!campaign || (campaign.status !== "ACTIVE" && (!req.user || !(await canManage(req.user.id, campaign.organizationId)))) || (campaign.status === "ACTIVE" && campaign.organization.verificationStatus !== "VERIFIED")) return res.status(404).json({ success: false, message: "Campaign not found." });
+    const managerAccess = campaign && req.user && req.organizationContext?.id === campaign.organizationId && await canManage(req.user.id, campaign.organizationId);
+    if (!campaign || (campaign.status !== "ACTIVE" && !managerAccess) || (campaign.status === "ACTIVE" && campaign.organization.verificationStatus !== "VERIFIED")) return res.status(404).json({ success: false, message: "Campaign not found." });
     const rows = await prisma.aidDistribution.findMany({ where: { campaignId: req.params.id }, select: { id: true, amount: true, currency: true, itemDescription: true, notes: true, distributedAt: true }, orderBy: { distributedAt: "desc" } });
-    return res.json({ success: true, data: rows.map((row) => ({ id: row.id, amount: Number(row.amount || 0), description: row.itemDescription || row.notes || "Resource distribution", date: row.distributedAt, currency: row.currency })) });
+    return res.json({ success: true, data: rows.map((row) => ({ id: row.id, amount: Number(row.amount || 0), description: row.itemDescription || (managerAccess ? row.notes : null) || "Resource distribution", date: row.distributedAt, currency: row.currency })) });
   } catch (error) { console.error("List disbursements error:", error); return res.status(500).json({ success: false, message: "Unable to retrieve disbursements." }); }
 }
 module.exports = { listCampaigns, getCampaign, createCampaign, updateCampaign, campaignDonations, campaignDisbursements };

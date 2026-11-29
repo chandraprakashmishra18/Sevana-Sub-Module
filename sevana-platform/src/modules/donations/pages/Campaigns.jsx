@@ -57,10 +57,10 @@ function Campaigns() {
   const [activeBeneficiary, setActiveBeneficiary] = useState("All");
   const [searchTerm, setSearchTerm] = useState("");
   const [sortBy, setSortBy] = useState("featured");
+  const [retryKey, setRetryKey] = useState(0);
 
   useEffect(() => {
     let isMounted = true;
-
     getAllCampaigns().then((data) => {
       if (isMounted) {
         setCampaigns(data.filter(isCampaignPublic));
@@ -71,7 +71,13 @@ function Campaigns() {
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [retryKey]);
+
+  const retry = () => {
+    setError("");
+    setLoading(true);
+    setRetryKey((value) => value + 1);
+  };
 
   const filteredCampaigns = useMemo(() => {
     const term = searchTerm.toLowerCase();
@@ -120,7 +126,7 @@ function Campaigns() {
 
         {loading ? (
           <p className="campaigns-page__loading">Loading campaigns...</p>
-        ) : error ? <p role="alert" className="campaigns-page__loading">{error}</p> : (
+        ) : error ? <div role="alert" className="campaigns-page__loading"><p>Campaign data is unavailable because the Sevana API could not be reached.</p><button type="button" className="btn btn--outline btn--md" onClick={retry}>Try again</button></div> : (
           <>
             <div className="campaigns-page__toolbar">
               <p className="campaigns-page__count" aria-live="polite">

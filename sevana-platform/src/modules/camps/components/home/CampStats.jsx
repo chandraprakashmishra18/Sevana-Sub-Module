@@ -25,7 +25,7 @@ export default function CampStats() {
     }).catch((requestError) => { if (active) setError(requestError.message || "Camp activity is unavailable."); });
     return () => { active = false; };
   }, []);
-  if (error) return <section className="camp-stats"><div className="container" role="alert">{error}</div></section>;
+  if (error) return <section className="camp-stats"><div className="container" role="status">Live camp activity is unavailable right now. No figures are being substituted.</div></section>;
   if (!stats) return <section className="camp-stats"><div className="container" role="status">Loading camp activity…</div></section>;
   return <section className="camp-stats"><div className="container camp-stats__grid">{stats.map((stat) => <StatCard key={stat.label} stat={stat} />)}</div></section>;
 }

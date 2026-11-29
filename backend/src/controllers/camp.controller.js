@@ -38,7 +38,8 @@ async function listCamps(req, res) {
     if (req.query.search) where.OR = ["title", "description", "city", "venue"].map((field) => ({ [field]: { contains: String(req.query.search), mode: "insensitive" } }));
     if (mine) {
       if (!req.user) return res.status(401).json({ success: false, message: "Authentication required." });
-      where.organization = { members: { some: { userId: req.user.id, role: { in: ["OWNER", "ADMIN", "COORDINATOR"] } } } };
+      if (!req.organizationContext?.id) return res.status(400).json({ success: false, message: "Select an active organization before continuing." });
+      where.organizationId = req.organizationContext.id;
     }
     const camps = await prisma.camp.findMany({ where, include: { organization: { select: { name: true, verificationStatus: true } }, registrations: { select: { role: true, status: true } } }, orderBy: { startsAt: "asc" } });
     return res.json({ success: true, data: camps.map(serializeCamp) });
@@ -48,7 +49,9 @@ async function listCamps(req, res) {
 async function getCamp(req, res) {
   try {
     const camp = await prisma.camp.findUnique({ where: { id: req.params.id }, include: { organization: { select: { name: true, verificationStatus: true } }, registrations: { select: { role: true, status: true } } } });
-    if (!camp || (!["PUBLISHED", "COMPLETED"].includes(camp.status) && (!req.user || !(await hasOrganizationAccess(req.user.id, camp.organizationId))))) return res.status(404).json({ success: false, message: "Camp not found." });
+    const isPublic = camp && ["PUBLISHED", "COMPLETED"].includes(camp.status);
+    const privateAccess = camp && req.user && req.organizationContext?.id === camp.organizationId && await hasOrganizationAccess(req.user.id, camp.organizationId);
+    if (!camp || (!isPublic && !privateAccess)) return res.status(404).json({ success: false, message: "Camp not found." });
     return res.json({ success: true, data: serializeCamp(camp) });
   } catch (error) { console.error("Get camp error:", error); return res.status(500).json({ success: false, message: "Unable to retrieve camp." }); }
 }
@@ -56,9 +59,8 @@ async function getCamp(req, res) {
 async function createCamp(req, res) {
   const data = validate(createCampSchema, req.body, res); if (!data) return;
   try {
-    const membership = await prisma.organizationMember.findFirst({ where: { userId: req.user.id, role: { in: ["OWNER", "ADMIN", "COORDINATOR"] } }, orderBy: { createdAt: "asc" } });
-    if (!membership) return res.status(403).json({ success: false, message: "An organization owner or coordinator account is required to create camps." });
-    const camp = await prisma.camp.create({ data: { ...data, organizationId: membership.organizationId, createdById: req.user.id }, include: { organization: { select: { name: true, verificationStatus: true } } } });
+    if (!req.organizationContext?.id) return res.status(400).json({ success: false, message: "Select an active organization before continuing." });
+    const camp = await prisma.camp.create({ data: { ...data, organizationId: req.organizationContext.id, createdById: req.user.id }, include: { organization: { select: { name: true, verificationStatus: true } } } });
     return res.status(201).json({ success: true, data: serializeCamp(camp) });
   } catch (error) { console.error("Create camp error:", error); return res.status(500).json({ success: false, message: "Unable to create camp." }); }
 }
@@ -68,6 +70,7 @@ async function updateCamp(req, res) {
   try {
     const existing = await prisma.camp.findUnique({ where: { id: req.params.id }, include: { organization: { select: { verificationStatus: true } } } });
     if (!existing) return res.status(404).json({ success: false, message: "Camp not found." });
+    if (!req.organizationContext?.id || req.organizationContext.id !== existing.organizationId) return res.status(404).json({ success: false, message: "Camp not found in the selected organization." });
     if (!(await hasOrganizationAccess(req.user.id, existing.organizationId))) return res.status(403).json({ success: false, message: "You cannot manage this organization's camp." });
     if (data.status === "PUBLISHED" && existing.organization.verificationStatus !== "VERIFIED") return res.status(403).json({ success: false, message: "Only verified organizations can publish camps." });
     if (data.status === "COMPLETED" && existing.startsAt > new Date()) return res.status(400).json({ success: false, message: "A camp cannot be completed before it begins." });
@@ -115,6 +118,7 @@ async function listRegistrations(req, res) {
   try {
     const camp = await prisma.camp.findUnique({ where: { id: req.params.id }, select: { id: true, organizationId: true } });
     if (!camp) return res.status(404).json({ success: false, message: "Camp not found." });
+    if (!req.organizationContext?.id || req.organizationContext.id !== camp.organizationId) return res.status(404).json({ success: false, message: "Camp not found in the selected organization." });
     if (!(await hasOrganizationAccess(req.user.id, camp.organizationId))) return res.status(403).json({ success: false, message: "You cannot view these registrations." });
     const registrations = await prisma.campRegistration.findMany({ where: { campId: camp.id }, orderBy: { registeredAt: "desc" } });
     return res.json({ success: true, data: registrations });
@@ -123,16 +127,9 @@ async function listRegistrations(req, res) {
 
 async function organizationRegistrations(req, res) {
   try {
+    if (!req.organizationContext?.id) return res.status(400).json({ success: false, message: "Select an active organization before continuing." });
     const rows = await prisma.campRegistration.findMany({
-      where: {
-        camp: {
-          organization: {
-            members: {
-              some: { userId: req.user.id, role: { in: ["OWNER", "ADMIN", "COORDINATOR"] } },
-            },
-          },
-        },
-      },
+      where: { camp: { organizationId: req.organizationContext.id } },
       include: { camp: { select: { id: true, title: true } } },
       orderBy: { registeredAt: "desc" },
     });
@@ -145,6 +142,7 @@ async function updateRegistration(req, res) {
   try {
     const registration = await prisma.campRegistration.findUnique({ where: { id: req.params.registrationId }, include: { camp: { select: { organizationId: true, title: true, startsAt: true, status: true } } } });
     if (!registration) return res.status(404).json({ success: false, message: "Registration not found." });
+    if (!req.organizationContext?.id || req.organizationContext.id !== registration.camp.organizationId) return res.status(404).json({ success: false, message: "Registration not found in the selected organization." });
     if (!(await hasOrganizationAccess(req.user.id, registration.camp.organizationId))) return res.status(403).json({ success: false, message: "You cannot manage this registration." });
     if (data.attendance === "PRESENT" && registration.status !== "REGISTERED") return res.status(400).json({ success: false, message: "Only confirmed registrations can be marked present." });
     if (data.attendance === "PRESENT" && (registration.camp.status === "CANCELLED" || registration.camp.startsAt > new Date())) return res.status(400).json({ success: false, message: "Attendance can only be verified on or after a camp begins." });

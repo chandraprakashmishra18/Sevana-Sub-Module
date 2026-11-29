@@ -31,6 +31,7 @@ async function sendInvitation(req, res) {
       prisma.organizationMember.findFirst({ where: { userId: req.user.id, organizationId: camp.organizationId, role: { in: ["OWNER", "ADMIN", "COORDINATOR"] } } }),
       prisma.campRegistration.findFirst({ where: { campId: camp.id, userId: req.user.id, status: { in: ["REGISTERED", "WAITLISTED"] } } }),
     ]);
+    if (membership && !registration && req.organizationContext?.id !== camp.organizationId) return res.status(403).json({ success: false, message: "Select this organization's context before inviting participants as an organizer." });
     if (!membership && !registration) return res.status(403).json({ success: false, message: "Only camp organizers and registered participants can invite others." });
     const email = parsed.data.email.toLowerCase();
     const [recipient, sender] = await Promise.all([

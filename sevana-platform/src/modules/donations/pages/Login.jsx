@@ -89,6 +89,7 @@ function Login() {
           </form>
 
           <div className="auth-card__footer">
+            <p><Link to="/forgot-password">Forgot Password?</Link></p>
             <p>
               New to Sevana?{" "}
               <Link to="/register" state={{ from }}>

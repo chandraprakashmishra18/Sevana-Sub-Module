@@ -3,6 +3,7 @@ import Badge from "../common/Badge";
 import ProgressBar from "../common/ProgressBar";
 import Button from "../common/Button";
 import SafeImage from "../../../../shared/SafeImage";
+import { campImageFallback } from "../../utils/campImageFallback";
 import "./CampCard.css";
 
 function CampCard({ camp }) {
@@ -34,6 +35,7 @@ function CampCard({ camp }) {
       <div className="camp-card__image-wrap">
         <SafeImage
           src={image}
+          fallbackSrc={campImageFallback(camp)}
           alt={title}
           className="camp-card__image"
         />

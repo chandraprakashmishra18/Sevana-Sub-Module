@@ -3,6 +3,7 @@ import { useAuth } from "./shared/useAuth";
 import LandingPage from "./LandingPage";
 import NotFound from "./modules/donations/pages/NotFound";
 import Login from "./modules/donations/pages/Login";
+import ForgotPassword from "./modules/donations/pages/ForgotPassword";
 import Register from "./modules/donations/pages/Register";
 import About from "./modules/donations/pages/About";
 import Contact from "./modules/donations/pages/Contact";
@@ -34,6 +35,7 @@ import Beneficiaries from "./shared/Beneficiaries";
 import Analytics from "./shared/Analytics";
 import Notifications from "./shared/Notifications";
 import AdminRouteGate from "./shared/AdminRouteGate";
+import Marketplace from "./modules/marketplace/Marketplace";
 
 function RequireAuth({ children }) {
   const { isAuthenticated, loading } = useAuth();
@@ -45,8 +47,17 @@ function RequireAuth({ children }) {
 export default function AppRoutes() {
   return <Routes>
     <Route path="/" element={<LandingPage />} />
+    <Route path="/marketplace" element={<Marketplace />} />
+    <Route path="/marketplace/products/:id" element={<Marketplace view="detail" />} />
+    <Route path="/marketplace/products" element={<RequireAuth><Marketplace view="products" /></RequireAuth>} />
+    <Route path="/marketplace/admin" element={<RequireAuth><AdminRouteGate><Marketplace view="admin" /></AdminRouteGate></RequireAuth>} />
+    <Route path="/marketplace/cart" element={<RequireAuth><Marketplace view="cart" /></RequireAuth>} />
+    <Route path="/marketplace/checkout" element={<RequireAuth><Marketplace view="checkout" /></RequireAuth>} />
+    <Route path="/marketplace/orders" element={<RequireAuth><Marketplace view="history" /></RequireAuth>} />
+    <Route path="/marketplace/orders/:id" element={<RequireAuth><Marketplace view="order" /></RequireAuth>} />
+    <Route path="/marketplace/seller-orders" element={<RequireAuth><Marketplace view="sellerOrders" /></RequireAuth>} />
     <Route path="/about" element={<About />} /><Route path="/contact" element={<Contact />} />
-    <Route path="/login" element={<Login />} /><Route path="/register" element={<Register />} />
+    <Route path="/login" element={<Login />} /><Route path="/register" element={<Register />} /><Route path="/forgot-password" element={<ForgotPassword />} />
     <Route path="/dashboard" element={<RequireAuth><Dashboard /></RequireAuth>} /><Route path="/organization" element={<RequireAuth><OrganizationDashboard /></RequireAuth>} /><Route path="/admin" element={<RequireAuth><AdminRouteGate><AdminDashboard /></AdminRouteGate></RequireAuth>} />
     <Route path="/admin/moderation" element={<RequireAuth><AdminRouteGate><AdminDashboard /></AdminRouteGate></RequireAuth>} />
     <Route path="/beneficiaries" element={<Beneficiaries />} /><Route path="/analytics" element={<Analytics />} /><Route path="/notifications" element={<RequireAuth><Notifications /></RequireAuth>} />

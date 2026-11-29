@@ -1,7 +1,10 @@
+import { useEffect, useState } from "react";
 import { useDonation } from "../../context/useDonation";
+import { apiRequest } from "../../../../shared/apiClient";
 import Button from "../common/Button";
 import { DONATION_PRESET_AMOUNTS } from "../../utils/constants";
 import SafeImage from "../../../../shared/SafeImage";
+import { campaignImageFallback } from "../../utils/campaignImageFallback";
 import "./AmountSelector.css";
 
 const MIN_AMOUNT = 1;
@@ -10,6 +13,18 @@ const MAX_AMOUNT = 100000;
 function AmountSelector({ campaign }) {
   const { donation, updateDonation, nextStep } = useDonation();
   const amount = Number(donation.amount) || 0;
+  const [organizations, setOrganizations] = useState([]);
+  const [organizationsLoading, setOrganizationsLoading] = useState(false);
+  const [organizationError, setOrganizationError] = useState("");
+
+  useEffect(() => {
+    if (campaign || donation.organizationId) return undefined;
+    let active = true;
+    apiRequest("/organizations").then((response) => { if (active) setOrganizations(response.data || []); })
+      .catch((error) => { if (active) setOrganizationError(error.message || "Unable to load verified NGOs."); })
+      .finally(() => { if (active) setOrganizationsLoading(false); });
+    return () => { active = false; };
+  }, [campaign, donation.organizationId]);
 
   let amountError = "";
   if (amount < MIN_AMOUNT) {
@@ -29,13 +44,22 @@ function AmountSelector({ campaign }) {
 
       {campaign && (
         <div className="donation-step__campaign-summary">
-          <SafeImage src={campaign.image} alt={campaign.title} className="donation-step__campaign-image" />
+          <SafeImage src={campaign.image} alt={campaign.title} className="donation-step__campaign-image" fallbackSrc={campaignImageFallback(campaign)} />
           <div>
             <p className="donation-step__campaign-title">{campaign.title}</p>
             <p className="donation-step__campaign-ngo">{campaign.ngo}</p>
           </div>
         </div>
       )}
+
+      {!campaign && <label className="donation-step__label">Verified NGO recipient
+        <select value={donation.organizationId || ""} onChange={(event) => updateDonation({ organizationId: event.target.value || null })}>
+          <option value="">Choose an NGO</option>
+          {organizations.filter((organization) => organization.type === "NGO" && organization.verificationStatus === "VERIFIED").map((organization) => <option key={organization.id} value={organization.id}>{organization.name}</option>)}
+        </select>
+        {organizationsLoading && <small role="status">Loading verified NGOs…</small>}
+        {organizationError && <small role="alert">{organizationError}</small>}
+      </label>}
 
       <p className="donation-step__label">Select amount</p>
       <div className="amount-selector__presets">
@@ -70,8 +94,8 @@ function AmountSelector({ campaign }) {
         variant="accent"
         size="lg"
         fullWidth
-        disabled={Boolean(amountError)}
-        onClick={nextStep}
+        disabled={Boolean(amountError) || (!campaign && !donation.organizationId) || organizationsLoading}
+        onClick={() => { if (campaign?.organizationId) updateDonation({ organizationId: campaign.organizationId }); nextStep(); }}
       >
         Continue with ₹{amount.toLocaleString("en-IN")}
       </Button>

@@ -1,16 +1,44 @@
 import { useCallback, useEffect, useState } from "react";
-import { apiRequest, getAccessToken, setAccessToken, getCachedBackendUser, setCachedBackendUser, setUnauthorizedHandler } from "./apiClient";
+import { apiRequest, getAccessToken, setAccessToken, getCachedBackendUser, setCachedBackendUser, getActiveOrganizationId, setActiveOrganizationId, setUnauthorizedHandler } from "./apiClient";
 import { AuthContext } from "./AuthContextInstance";
 
-function normalizeUser(user) {
-  const organization = user.memberships?.[0]?.organization;
-  return { ...user, name: user.fullName || user.name, roleType: organization ? "organizer" : "citizen", organization: organization?.name || "", authMode: "backend" };
+function normalizeUser(user, activeOrganizationId = "") {
+  const organization = user.memberships?.find((membership) => membership.organization?.id === activeOrganizationId)?.organization;
+  return { ...user, name: user.fullName || user.name, roleType: user.memberships?.length ? "organizer" : "citizen", organization: organization?.name || "", authMode: "backend" };
 }
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(() => getAccessToken() ? getCachedBackendUser() : null);
+  const [activeOrganizationId, setActiveOrganizationIdState] = useState(() => getActiveOrganizationId());
   const [loading, setLoading] = useState(true);
-  const clearSession = useCallback(() => { setAccessToken(null); setUser(null); }, []);
+  const clearSession = useCallback(() => { setAccessToken(null); setActiveOrganizationId(null); setActiveOrganizationIdState(""); setUser(null); }, []);
+
+  const selectOrganization = useCallback((organizationId) => {
+    const candidate = organizationId || "";
+    if (candidate && !user?.memberships?.some((membership) => membership.organization?.id === candidate)) {
+      throw new Error("Select an organization that belongs to your account.");
+    }
+    setActiveOrganizationId(candidate);
+    setActiveOrganizationIdState(candidate);
+    if (user) {
+      const next = normalizeUser(user, candidate);
+      setCachedBackendUser(next);
+      setUser(next);
+    }
+  }, [user]);
+
+  const refreshIdentity = useCallback(async () => {
+    const response = await apiRequest("/auth/me");
+    const selected = getActiveOrganizationId();
+    if (selected && !response.data.memberships?.some((membership) => membership.organization?.id === selected)) {
+      setActiveOrganizationId(null);
+      setActiveOrganizationIdState("");
+    }
+    const next = normalizeUser(response.data, getActiveOrganizationId());
+    setCachedBackendUser(next);
+    setUser(next);
+    return next;
+  }, []);
 
   useEffect(() => {
     setUnauthorizedHandler(clearSession);
@@ -19,8 +47,10 @@ export function AuthProvider({ children }) {
       if (!getAccessToken()) { if (active) { setCachedBackendUser(null); setUser(null); setLoading(false); } return; }
       try {
         const response = await apiRequest("/auth/me");
-        const next = normalizeUser(response.data);
-        if (active) { setCachedBackendUser(next); setUser(next); }
+        const selected = getActiveOrganizationId();
+        if (selected && !response.data.memberships?.some((membership) => membership.organization?.id === selected)) setActiveOrganizationId(null);
+        const next = normalizeUser(response.data, getActiveOrganizationId());
+        if (active) { setActiveOrganizationIdState(getActiveOrganizationId()); setCachedBackendUser(next); setUser(next); }
       } catch { clearSession(); }
       finally { if (active) setLoading(false); }
     };
@@ -36,7 +66,11 @@ export function AuthProvider({ children }) {
       setAccessToken(response.data.accessToken);
       const identity = await apiRequest("/auth/me");
       if (!identity?.data?.id) throw new Error("The API did not return a valid user profile.");
-      const next = normalizeUser(identity.data); setCachedBackendUser(next); setUser(next); return next;
+      setActiveOrganizationIdState("");
+      const selected = getActiveOrganizationId();
+      if (selected && !identity.data.memberships?.some((membership) => membership.organization?.id === selected)) setActiveOrganizationId(null);
+      const next = normalizeUser(identity.data, getActiveOrganizationId());
+      setCachedBackendUser(next); setUser(next); return next;
     } catch (error) { clearSession(); throw error; }
     finally { setLoading(false); }
   };
@@ -53,6 +87,7 @@ export function AuthProvider({ children }) {
   const logout = () => { clearSession(); setLoading(false); };
   const updateProfile = async (updates) => { const response = await apiRequest("/users/me", { method: "PATCH", body: updates }); const next = normalizeUser({ ...user, ...response.data }); setCachedBackendUser(next); setUser(next); return next; };
   const value = { user, isAuthenticated: Boolean(user) && !loading, loading, register, login, logout,
+    activeOrganizationId, selectOrganization, refreshIdentity,
     updateProfile, addXP: () => null, onCampOrganized: () => null, onCampJoined: () => null, onDonation: () => null };
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

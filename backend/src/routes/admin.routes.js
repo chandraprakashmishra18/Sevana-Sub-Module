@@ -1,11 +1,19 @@
 const express = require("express");
 const { requireAuth, requirePlatformAdmin } = require("../middleware/auth.middleware");
 const controller = require("../controllers/admin.controller");
+const paymentAdmin = require("../controllers/paymentAdmin.controller");
+const organizationOnboarding = require("../controllers/adminOrganizationOnboarding.controller");
 
 const router = express.Router();
 router.use(requireAuth, requirePlatformAdmin);
 router.get("/summary", controller.getSummary);
 router.get("/organizations", controller.listOrganizations);
+router.get("/organizations/onboarding", organizationOnboarding.list);
+router.get("/organization-document-storage/health", organizationOnboarding.storageHealth);
+router.get("/organizations/:id/onboarding", organizationOnboarding.detail);
+router.patch("/organizations/:id/onboarding", organizationOnboarding.decide);
+router.get("/organizations/:id/onboarding/documents/:documentId", organizationOnboarding.readDocument);
+router.patch("/organizations/:id/onboarding/documents/:documentId", organizationOnboarding.reviewDocument);
 router.patch("/organizations/:id/verification", controller.moderateOrganization);
 router.get("/campaigns", controller.listCampaigns);
 router.patch("/campaigns/:id/moderation", controller.moderateCampaign);
@@ -14,5 +22,15 @@ router.patch("/contact-messages/:id", controller.reviewContactMessage);
 router.get("/users", controller.listAdminUsers);
 router.patch("/users/:id/platform-role", controller.updatePlatformRole);
 router.get("/audit-logs", controller.listAuditLogs);
+router.get("/marketplace-commission", controller.getMarketplaceCommission);
+router.patch("/marketplace-commission", controller.updateMarketplaceCommission);
+router.get("/payments/provider-status", paymentAdmin.status);
+router.get("/payments/ngo-onboarding", paymentAdmin.onboarding);
+router.patch("/payments/ngo-onboarding/:organizationId", paymentAdmin.updateOnboardingIntake);
+router.get("/payments/transactions", paymentAdmin.transactions);
+router.get("/payments/webhook-events", paymentAdmin.events);
+router.get("/payments/refunds", paymentAdmin.refunds);
+router.get("/payments/settlements", paymentAdmin.settlements);
+router.get("/payments/reconciliation-exceptions", paymentAdmin.exceptions);
 
 module.exports = router;

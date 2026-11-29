@@ -12,8 +12,9 @@ function ThankYouScreen() {
       
       <h2>Thank you, {donation.anonymous ? "Friend" : donation.donorName.split(" ")[0]}!</h2>
       <p>
-        Your donation intent of <strong>₹{Number(donation.amount).toLocaleString("en-IN")}</strong> is stored as <strong>pending</strong>. No payment has been processed.
+        Your donation intent of <strong>₹{Number(donation.amount).toLocaleString("en-IN")}</strong> is <strong>{String(donation.donationStatus || "PENDING").toLowerCase()}</strong>. Payment status: <strong>{String(donation.paymentStatus || "NOT_STARTED").replaceAll("_", " ").toLowerCase()}</strong>.
       </p>
+      <p>{donation.paymentMessage || "No money is confirmed until the server processes verified provider evidence. This is not a tax-deduction receipt or eligibility confirmation."}</p>
       {donation.donationIntentId && <p className="thank-you-screen__receipt-id">Donation intent reference: {donation.donationIntentId}</p>}
 
       <div className="thank-you-screen__actions">

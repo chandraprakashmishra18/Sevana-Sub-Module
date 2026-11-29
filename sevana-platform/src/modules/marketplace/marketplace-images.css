@@ -1,0 +1,7 @@
+.market-art{position:relative}
+.market-art img{display:block;width:100%;height:100%;object-fit:cover;transition:transform .25s ease}
+.market-card:hover .market-art img{transform:scale(1.035)}
+.market-detail .market-art img{border-radius:13px}
+.market-art>small{position:absolute;bottom:10px;left:10px;padding:5px 8px;border-radius:999px;background:#fffdf0e8;color:#355d50;font-size:.62rem;letter-spacing:.08em}
+.market-detail .market-art>small{bottom:12px;left:12px}
+.marketplace .market-button:focus-visible,.marketplace .market-secondary:focus-visible,.marketplace .market-quantity button:focus-visible{outline:3px solid #da8b4f;outline-offset:2px}

@@ -22,7 +22,7 @@ function FeaturedCampaigns() {
     };
   }, []);
 
-  if (error) return <section className="featured-campaigns"><div className="container" role="alert">{error}</div></section>;
+  if (error) return <section className="featured-campaigns"><div className="container" role="status">Campaign highlights are unavailable right now. Campaign records appear when the Sevana API is reachable.</div></section>;
   if (featured.length === 0) return null;
 
   return (

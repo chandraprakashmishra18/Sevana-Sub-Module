@@ -1,0 +1,16 @@
+const express = require("express");
+const { requireAuth, requireOrganizationContext, ORGANIZATION_MANAGER_ROLES } = require("../middleware/auth.middleware");
+const controller = require("../controllers/marketplaceOrder.controller");
+const router = express.Router();
+router.use(requireAuth);
+router.get("/cart", controller.getCart);
+router.post("/cart/items", controller.addCartItem);
+router.patch("/cart/items/:productId", controller.setCartItem);
+router.delete("/cart/items/:productId", controller.removeCartItem);
+router.post("/checkout", controller.checkout);
+router.get("/orders", controller.listCustomerOrders);
+router.get("/orders/:id", controller.getCustomerOrder);
+router.post("/orders/:id/cancel", controller.cancelCustomerOrder);
+router.get("/seller-orders", requireOrganizationContext(ORGANIZATION_MANAGER_ROLES), controller.listSellerOrders);
+router.patch("/seller-orders/:id/status", requireOrganizationContext(ORGANIZATION_MANAGER_ROLES), controller.updateSellerStatus);
+module.exports = router;

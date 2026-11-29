@@ -35,7 +35,7 @@ function Hero() {
 
         <div className="hero__image">
           <img
-            src="https://images.unsplash.com/photo-1509099836639-18ba1795216d?w=700"
+            src="/images/community/community-hero.jpg"
             alt="Volunteers distributing aid to a community"
           />
         </div>

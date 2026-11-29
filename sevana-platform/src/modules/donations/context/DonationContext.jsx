@@ -2,11 +2,12 @@ import { useState } from "react";
 import { DonationContext } from "./donation-context-instance";
 import { getCurrentUser } from "../services/authService";
 
-export function DonationProvider({ children, initialCampaignId, initialAmount }) {
+export function DonationProvider({ children, initialCampaignId, initialOrganizationId, initialAmount }) {
   const currentUser = getCurrentUser();
   const [step, setStep] = useState(1);
   const [donation, setDonation] = useState({
     campaignId: initialCampaignId || null,
+    organizationId: initialOrganizationId || null,
     amount: initialAmount || 500,
     donorName: currentUser ? currentUser.name : "",
     donorEmail: currentUser ? currentUser.email : "",

@@ -10,10 +10,15 @@ const donationRoutes = require("./routes/donation.routes");
 const organizationRoutes = require("./routes/organization.routes");
 const userRoutes = require("./routes/user.routes");
 const notificationRoutes = require("./routes/notification.routes");
+const aidRoutes = require("./routes/aid.routes");
+const productRoutes = require("./routes/product.routes");
+const marketplaceOrderRoutes = require("./routes/marketplaceOrder.routes");
 const adminRoutes = require("./routes/admin.routes");
 const contactRoutes = require("./routes/contact.routes");
 const healthRoutes = require("./routes");
 const errorHandler = require("./middleware/errorHandler");
+const paymentRoutes = require("./routes/payment.routes");
+const paymentWebhookRoutes = require("./routes/paymentWebhook.routes");
 
 const app = express();
 
@@ -67,9 +72,10 @@ app.use(cors({
     callback(null, !origin || allowedOrigins.has(origin));
   },
   methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-  allowedHeaders: ["Accept", "Authorization", "Content-Type"],
+  allowedHeaders: ["Accept", "Authorization", "Content-Type", "X-Organization-Id", "X-Razorpay-Signature", "X-Razorpay-Event-Id", "X-Webhook-Signature", "X-Webhook-Timestamp"],
 }));
 app.use("/api/contact", contactRoutes.contactSubmissionLimit);
+app.use("/api/payments/webhooks", express.raw({ type: "application/json", limit: "1mb" }), paymentWebhookRoutes);
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
@@ -82,6 +88,10 @@ app.use("/api/donations", donationRoutes);
 app.use("/api/organizations", organizationRoutes);
 app.use("/api/users", userRoutes);
 app.use("/api/notifications", notificationRoutes);
+app.use("/api/aid-requests", aidRoutes);
+app.use("/api/products", productRoutes);
+app.use("/api/marketplace", marketplaceOrderRoutes);
+app.use("/api/payments", paymentRoutes);
 app.use("/api/admin", adminRoutes);
 app.use("/api/contact", contactRoutes);
 
