@@ -34,6 +34,24 @@ function inspectDocument(buffer) {
   return { mimeType, byteSize: buffer.length, sha256: crypto.createHash("sha256").update(buffer).digest("hex"), storageKey: `ngo-verification/${crypto.randomUUID()}` };
 }
 
+function unsafeOriginalFilename(value) {
+  if (value == null || String(value).trim() === "") return null;
+  let name = String(value).trim();
+  try { if (/%[0-9a-fA-F]{2}/.test(name)) name = decodeURIComponent(name); }
+  catch { return "The supplied filename is not accepted."; }
+  if (name.length > 180 || /[\0\r\n\\/]/.test(name) || name.includes("..") || name.startsWith(".") || !/^[\w .()+\-]{1,180}$/.test(name)) {
+    return "The supplied filename is not accepted.";
+  }
+  return null;
+}
+
+function rejectUnsafeUploadFilename({ originalFilename, contentDisposition } = {}) {
+  const header = String(contentDisposition || "");
+  const match = header.match(/filename\*=(?:UTF-8''|utf-8'')([^;]+)|filename="([^"]*)"|filename=([^;]+)/i);
+  const fromDisposition = match ? (match[1] || match[2] || match[3] || "").trim() : "";
+  return unsafeOriginalFilename(originalFilename) || unsafeOriginalFilename(fromDisposition);
+}
+
 function validateR2Configuration(env = process.env) {
   const keys = ["R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET_NAME", "R2_ENDPOINT"];
   const missing = keys.filter((key) => !String(env[key] || "").trim());
@@ -47,6 +65,21 @@ function validateR2Configuration(env = process.env) {
     throw Object.assign(new Error("R2 endpoint must be the account-specific HTTPS S3 endpoint."), { code: "R2_CONFIGURATION_INVALID" });
   }
   return { accountId: env.R2_ACCOUNT_ID, bucket: env.R2_BUCKET_NAME, endpoint: endpoint.origin, region: "auto" };
+}
+
+function classifyStorageEnvironment(env = process.env) {
+  const provider = String(env.ORGANIZATION_DOCUMENT_STORAGE_PROVIDER || "").trim();
+  if (!provider) return { configured: false, provider: null, reason: "not_configured", activate: false };
+  if (provider !== "r2") return { configured: false, provider, reason: "unsupported_provider", activate: false };
+  if (env.NODE_ENV === "test" && env.R2_INTEGRATION_TESTS !== "1") {
+    return { configured: false, provider: "r2", reason: "test_mode_requires_explicit_opt_in", activate: false };
+  }
+  try {
+    validateR2Configuration(env);
+    return { configured: true, provider: "r2", reason: null, activate: true };
+  } catch (error) {
+    return { configured: false, provider: "r2", reason: error.code || "configuration_invalid", activate: false };
+  }
 }
 
 function bodyToBuffer(body) {
@@ -98,8 +131,11 @@ function createR2PrivateOrganizationDocumentStorage({ env = process.env, client,
       if (result.Metadata?.sha256 !== sha256 || (Number.isFinite(result.ContentLength) && result.ContentLength !== bytes.length)) throw new Error("Stored document integrity check failed.");
       return bytes;
     },
-    async delete(key) {
+    async delete(key, options = {}) {
       if (!/^ngo-verification\/[0-9a-f-]{36}$/.test(key)) throw new Error("Invalid private document key.");
+      const rollback = options.purpose === "uncommitted-upload-rollback";
+      const retained = options.retentionAuthorized === true && options.purpose === "authorized-retention";
+      if (!rollback && !retained) throw Object.assign(new Error("Document deletion requires an authorized retention decision."), { code: "RETENTION_AUTHORIZATION_REQUIRED" });
       await send(new DeleteObjectCommand({ Bucket: config.bucket, Key: key }));
       return true;
     },
@@ -111,14 +147,9 @@ function createR2PrivateOrganizationDocumentStorage({ env = process.env, client,
 }
 
 try {
-  if (process.env.ORGANIZATION_DOCUMENT_STORAGE_PROVIDER === "r2" && (process.env.NODE_ENV !== "test" || process.env.R2_INTEGRATION_TESTS === "1")) {
-    storageAdapter = createR2PrivateOrganizationDocumentStorage();
-    configurationState = { configured: true, provider: "r2" };
-  } else if (process.env.NODE_ENV === "test" && process.env.ORGANIZATION_DOCUMENT_STORAGE_PROVIDER === "r2" && process.env.R2_INTEGRATION_TESTS !== "1") {
-    configurationState = { configured: false, provider: "r2", reason: "test_mode_requires_explicit_opt_in" };
-  } else if (process.env.ORGANIZATION_DOCUMENT_STORAGE_PROVIDER) {
-    configurationState = { configured: false, provider: process.env.ORGANIZATION_DOCUMENT_STORAGE_PROVIDER, reason: "unsupported_provider" };
-  }
+  const decision = classifyStorageEnvironment(process.env);
+  configurationState = { configured: decision.configured, provider: decision.provider, ...(decision.reason ? { reason: decision.reason } : {}) };
+  if (decision.activate) storageAdapter = createR2PrivateOrganizationDocumentStorage();
 } catch (error) {
   configurationState = { configured: false, provider: "r2", reason: error.code || "configuration_invalid" };
 }
@@ -126,5 +157,5 @@ try {
 module.exports = {
   MAX_DOCUMENT_BYTES, configurePrivateOrganizationDocumentStorage, clearPrivateOrganizationDocumentStorageForTests,
   getPrivateOrganizationDocumentStorage, getStorageConfigurationStatus, detectDocumentMime, inspectDocument,
-  validateR2Configuration, createR2PrivateOrganizationDocumentStorage,
+  rejectUnsafeUploadFilename, validateR2Configuration, classifyStorageEnvironment, createR2PrivateOrganizationDocumentStorage,
 };

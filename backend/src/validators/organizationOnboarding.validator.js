@@ -20,9 +20,7 @@ const adminOnboardingDecisionSchema = z.object({
 
 const documentReviewSchema = z.object({
   reviewStatus: z.enum(["ACCEPTED", "REJECTED"]),
-  reason: z.string().trim().min(5).max(1000).optional(),
-}).strict().superRefine((data, context) => {
-  if (data.reviewStatus === "REJECTED" && !data.reason) context.addIssue({ code: "custom", path: ["reason"], message: "A reason is required when rejecting a document." });
-});
+  reason: z.string().trim().min(5).max(1000),
+}).strict();
 
 module.exports = { onboardingProfileSchema, adminOnboardingDecisionSchema, documentReviewSchema };

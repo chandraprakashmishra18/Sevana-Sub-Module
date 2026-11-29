@@ -97,6 +97,8 @@ async function uploadDocument(req, res) {
   if (!ownsSelectedContext(req, res)) return;
   const documentType = req.get("X-Document-Type");
   if (!validDocumentTypes.has(documentType)) return res.status(400).json({ success: false, message: "Unsupported document type." });
+  const filenameError = storage.rejectUnsafeUploadFilename({ originalFilename: req.get("X-Original-Filename"), contentDisposition: req.get("Content-Disposition") });
+  if (filenameError) return res.status(400).json({ success: false, message: filenameError });
   const inspection = storage.inspectDocument(req.body);
   if (inspection.error) return res.status(400).json({ success: false, message: inspection.error });
   const adapter = storage.getPrivateOrganizationDocumentStorage();
@@ -116,7 +118,14 @@ async function uploadDocument(req, res) {
         await tx.organizationVerificationEvent.create({ data: { organizationId: req.params.id, actorUserId: req.user.id, action: "DOCUMENT_UPLOADED", toStatus: org.onboardingStatus === "NOT_SUBMITTED" ? "DRAFT" : org.onboardingStatus } });
         return row;
       });
-    } catch (error) { if (typeof adapter.delete === "function") await adapter.delete(inspection.storageKey).catch(() => {}); throw error; }
+    } catch (error) {
+      if (typeof adapter.delete === "function") {
+        await adapter.delete(inspection.storageKey, { purpose: "uncommitted-upload-rollback" }).catch((rollbackError) => {
+          console.error("Uncommitted document rollback failed.", rollbackError?.code || rollbackError?.name || "unknown");
+        });
+      }
+      throw error;
+    }
     await prisma.organizationVerificationDocumentEvent.create({ data: { documentId: document.id, actorUserId: req.user.id, action: "SCAN_STARTED", fromLifecycle: "QUARANTINED", toLifecycle: "SCANNING", scanStatus: "SCANNING" } });
     await prisma.organizationVerificationDocument.update({ where: { id: document.id }, data: { lifecycleStatus: "SCANNING", scanStatus: "SCANNING", scanStartedAt: new Date() } });
     let scanResult;
@@ -151,7 +160,7 @@ async function readDocument(req, res) {
     if (!["CLEAN", "APPROVED", "ACTION_REQUIRED"].includes(document.lifecycleStatus)) return res.status(404).json({ success: false, message: "Document is not available." });
     const bytes = await adapter.get(document.storageKey);
     if (bytes.length !== document.byteSize || require("node:crypto").createHash("sha256").update(bytes).digest("hex") !== document.sha256) return res.status(503).json({ success: false, message: "Document integrity verification failed." });
-    res.set({ "Content-Type": document.detectedMimeType, "Content-Disposition": "inline", "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" });
+    res.set({ "Content-Type": document.detectedMimeType, "Content-Length": String(bytes.length), "Content-Disposition": "inline", "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" });
     return res.status(200).send(bytes);
   } catch (error) { console.error("Private organization document retrieval failed.", error?.code || "unknown"); return res.status(503).json({ success: false, message: "Unable to retrieve private document." }); }
 }

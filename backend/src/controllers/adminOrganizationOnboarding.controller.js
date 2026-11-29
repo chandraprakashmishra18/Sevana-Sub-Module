@@ -104,7 +104,7 @@ async function readDocument(req, res) {
     if (!["CLEAN", "APPROVED", "ACTION_REQUIRED"].includes(document.lifecycleStatus)) return res.status(404).json({ success: false, message: "Document is not available for review." });
     const bytes = await adapter.get(document.storageKey);
     if (bytes.length !== document.byteSize || require("node:crypto").createHash("sha256").update(bytes).digest("hex") !== document.sha256) return res.status(503).json({ success: false, message: "Document integrity verification failed." });
-    res.set({ "Content-Type": document.detectedMimeType, "Content-Disposition": "inline", "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" });
+    res.set({ "Content-Type": document.detectedMimeType, "Content-Length": String(bytes.length), "Content-Disposition": "inline", "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" });
     return res.status(200).send(bytes);
   } catch (error) { console.error("Admin private document retrieval failed.", error?.code || "unknown"); return res.status(503).json({ success: false, message: "Unable to retrieve private document." }); }
 }
@@ -117,7 +117,8 @@ async function reviewDocument(req, res) {
     const result = await prisma.$transaction(async (tx) => {
       const document = await tx.organizationVerificationDocument.findFirst({ where: { id: req.params.documentId, organizationId: req.params.id }, select: { id: true, organizationId: true, documentType: true, reviewStatus: true, lifecycleStatus: true, scanStatus: true } });
       if (!document) return { missing: true };
-      if (document.reviewStatus !== "PENDING" || document.lifecycleStatus !== "CLEAN" || document.scanStatus !== "CLEAN") return { reviewed: true };
+      if (document.lifecycleStatus !== "CLEAN" || document.scanStatus !== "CLEAN") return { notReviewable: true };
+      if (document.reviewStatus !== "PENDING") return { reviewed: true };
       const now = new Date();
       const lifecycleStatus = parsed.data.reviewStatus === "ACCEPTED" ? "APPROVED" : "ACTION_REQUIRED";
       const changed = await tx.organizationVerificationDocument.updateMany({ where: { id: document.id, organizationId: document.organizationId, reviewStatus: "PENDING", lifecycleStatus: "CLEAN", scanStatus: "CLEAN" }, data: { reviewStatus: parsed.data.reviewStatus, lifecycleStatus, reviewReason: parsed.data.reason || null, reviewerUserId: req.user.id, reviewedAt: now } });
@@ -131,6 +132,7 @@ async function reviewDocument(req, res) {
       return { success: true };
     });
     if (result.missing) return res.status(404).json({ success: false, message: "Document not found." });
+    if (result.notReviewable) return res.status(409).json({ success: false, message: "Only a clean, successfully scanned document can be reviewed." });
     if (result.reviewed) return res.status(409).json({ success: false, message: "Document has already been reviewed." });
     if (result.concurrent) return res.status(409).json({ success: false, message: "Document changed concurrently; reload before reviewing." });
     return res.json({ success: true, data: { reviewStatus: parsed.data.reviewStatus } });
